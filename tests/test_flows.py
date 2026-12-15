@@ -542,6 +542,41 @@ class HttpTests(unittest.TestCase):
             "https://wagate.test/v1/devices/dev_14211/messages",
         )
 
+    def test_wagate_post_falls_back_to_send_group_for_lid(self):
+        invalid = FakeResponse(400, {
+            "error": "invalid_number: invalid_number_for_country_91",
+        })
+        bad_chars = FakeResponse(400, {
+            "error": "invalid_number: invalid_characters",
+        })
+        queued = FakeResponse(202, {"id": "lid-group-1", "status": "queued"})
+        with mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \
+                mock.patch.object(core, "WA_API_URL", "https://wagate.test/v1"), \
+                mock.patch.object(
+                    core.requests, "post",
+                    side_effect=[invalid, bad_chars, queued],
+                ) as post:
+            result = core._wagate_post(
+                {"to": "249988789616731", "text": "Hi there"},
+                device_id="dev_14211",
+                allow_lid_fallback=True,
+            )
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["sent"])
+        self.assertTrue(result["lidFallback"])
+        self.assertEqual(result["via"], "send-group")
+        self.assertEqual(result["routedAs"], "249988789616731@lid")
+        self.assertEqual(result["messageId"], "lid-group-1")
+        self.assertEqual(post.call_count, 3)
+        self.assertEqual(
+            post.call_args_list[2].args[0],
+            "https://wagate.test/v1/devices/dev_14211/send-group",
+        )
+        self.assertEqual(
+            post.call_args_list[2].kwargs["json"],
+            {"group_jid": "249988789616731@lid", "message": "Hi there"},
+        )
+
     def test_wagate_post_does_not_lid_retry_without_flag(self):
         invalid = FakeResponse(400, {"error": "invalid_number: bad number"})
         with mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \

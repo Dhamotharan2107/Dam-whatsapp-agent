@@ -1638,9 +1638,10 @@ def _wagate_post(payload: Dict[str, Any], device_id: Optional[str] = None,
         }
     url = f"{WA_API_URL}/devices/{quote(str(device), safe='')}/messages"
 
-    def attempt(send_payload: Dict[str, Any]) -> Dict[str, Any]:
+    def attempt(send_payload: Dict[str, Any], post_url: Optional[str] = None) -> Dict[str, Any]:
+        request_url = post_url or url
         try:
-            r = requests.post(url, json=send_payload, headers=_wa_headers(), timeout=15)
+            r = requests.post(request_url, json=send_payload, headers=_wa_headers(), timeout=15)
         except Exception as exc:  # pragma: no cover - network dependent
             print("WAGATE send error:", exc)
             return {
@@ -1696,16 +1697,44 @@ def _wagate_post(payload: Dict[str, Any], device_id: Optional[str] = None,
         and target.isdigit()
         and 14 <= len(target) <= 15
     ):
+        lid_jid = f"{target}@lid"
         retry_payload = dict(payload)
-        retry_payload["to"] = f"{target}@lid"
+        retry_payload["to"] = lid_jid
         retried = attempt(retry_payload)
         retried["lidFallback"] = True
-        retried["routedAs"] = retry_payload["to"]
-        if not retried.get("ok") and retried.get("error") and result.get("error"):
-            if retried["error"] != result["error"]:
-                retried["error"] = (
-                    f"{result['error']} (LID retry: {retried['error']})"
-                )[:600]
+        retried["routedAs"] = lid_jid
+        retried["via"] = "messages"
+        if retried.get("ok"):
+            return retried
+        # Some WaGate versions reject @lid in the phone field; the group
+        # endpoint forwards a raw JID straight to the device, which lets us
+        # reply to WhatsApp LID senders without knowing their phone number.
+        text_body = str(
+            payload.get("text") or payload.get("message") or payload.get("body") or ""
+        )
+        if text_body:
+            group_url = (
+                f"{WA_API_URL}/devices/{quote(str(device), safe='')}/send-group"
+            )
+            group_result = attempt(
+                {"group_jid": lid_jid, "message": text_body},
+                post_url=group_url,
+            )
+            group_result["lidFallback"] = True
+            group_result["routedAs"] = lid_jid
+            group_result["via"] = "send-group"
+            if group_result.get("ok"):
+                return group_result
+            errors = [str(result.get("error") or ""), str(retried.get("error") or ""),
+                      str(group_result.get("error") or "")]
+            combined = " | ".join(err for err in errors if err)
+            if combined:
+                group_result["error"] = combined[:900]
+            return group_result
+        errors = [str(result.get("error") or ""), str(retried.get("error") or "")]
+        combined = " | ".join(err for err in errors if err)
+        if combined:
+            retried["error"] = combined[:700]
         return retried
     return result
 
