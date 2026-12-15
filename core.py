@@ -27,13 +27,14 @@ import json
 import math
 import os
 import re
+import secrets
 import time
 from http.server import BaseHTTPRequestHandler
 
 # --------------------------------------------------------------------------
 # Persistent configuration (replaces .env / environment variables)
 # --------------------------------------------------------------------------
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 if not os.path.exists(DATA_DIR):
     os.makedirs(DATA_DIR, exist_ok=True)
 CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
@@ -74,14 +75,13 @@ WA_WEBHOOK_SECRET = os.environ.get("WA_WEBHOOK_SECRET") or os.environ.get("WAGAT
 VERIFY_TOKEN = CONFIG_OVERRIDE.get("verifyToken", "")
 OWNER_NUMBER = os.environ.get("OWNER_NUMBER", "")
 
-# Runtime overrides set by the /api/config endpoint (UI config)
-CONFIG_OVERRIDE = {}
+# Runtime overrides set by the /api/config endpoint (UI config).
 
 # Load stored config from disk (data/config.json) if it exists,
 # so the UI‑entered values survive a cold start / restart.
 try:
     import json as _json
-    DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
+    DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
     CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
     if os.path.exists(CONFIG_FILE):
         with open(CONFIG_FILE, encoding="utf-8") as f:
@@ -715,6 +715,130 @@ def _save_config(payload: Dict[str, str]) -> None:
             json.dump(payload, f, ensure_ascii=False, indent=2)
     except Exception as e:
         print("Failed to write config:", e)
+
+
+def _new_uid(users: Dict[str, Any]) -> str:
+    """Generate a short, human-friendly unique id like uid0189."""
+    for _ in range(50):
+        uid = f"uid{secrets.randbelow(9000) + 1000}"
+        if uid not in users:
+            return uid
+    return f"uid{secrets.token_hex(4)}"
+
+
+def _hash_password(password: str, salt: Optional[str] = None) -> Tuple[str, str]:
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.pbkdf2_hmac(
+        "sha256", password.encode("utf-8"), bytes.fromhex(salt), 120000
+    ).hex()
+    return salt, digest
+
+
+def _verify_password(user: Dict[str, Any], password: str) -> bool:
+    salt = user.get("passwordSalt") or ""
+    expected = user.get("passwordHash") or ""
+    if not salt or not expected:
+        return False
+    _, digest = _hash_password(password, salt)
+    return hmac.compare_digest(digest, expected)
+
+
+def _find_user(
+    users: Dict[str, Any],
+    uid: Optional[str] = None,
+    email: Optional[str] = None,
+    username: Optional[str] = None,
+) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    if uid and uid in users:
+        return uid, users[uid]
+    for key, user in users.items():
+        if email and str(user.get("email", "")).lower() == str(email).strip().lower():
+            return key, user
+        if username and str(user.get("username", "")).lower() == str(username).strip().lower():
+            return key, user
+    return None, None
+
+
+def _webhook_url(uid: str, headers: Optional[Dict[str, str]] = None) -> str:
+    """Public webhook URL for a user; works on Vercel and locally."""
+    host = _header(headers, "host") if headers else ""
+    if host and not host.startswith(("localhost", "127.0.0.1")):
+        scheme = "https"
+        base = f"{scheme}://{host}"
+    else:
+        base = os.environ.get("PUBLIC_BASE_URL", "https://dam-whatsapp-agent.vercel.app").rstrip("/")
+    return f"{base.rstrip('/')}/{uid}/webhook"
+
+
+def _session_payload(uid: str, user: Dict[str, Any], headers: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+    cfg = user.get("config") or {}
+    return {
+        "uid": uid,
+        "token": user.get("sessionToken", ""),
+        "name": user.get("name", ""),
+        "email": user.get("email", ""),
+        "phone": user.get("phone", ""),
+        "webhookUrl": user.get("webhookUrl") or _webhook_url(uid, headers),
+        "config": cfg,
+    }
+
+
+def _auth_user(
+    payload: Dict[str, Any],
+    headers: Optional[Dict[str, str]] = None,
+    users: Optional[Dict[str, Any]] = None,
+) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    """Resolve an authenticated user from JSON body or X-User-Id / X-Session-Token headers."""
+    uid = str(payload.get("uid") or _header(headers, "x-user-id") or "").strip()
+    token = str(payload.get("token") or _header(headers, "x-session-token") or "").strip()
+    if not uid or not token:
+        return None, None
+    users = users if users is not None else _load_users()
+    key, user = _find_user(users, uid=uid)
+    if not user or not token or not hmac.compare_digest(str(user.get("sessionToken", "")), token):
+        return None, None
+    return key, user
+
+
+def activate_user_config(uid: str, user: Optional[Dict[str, Any]] = None) -> None:
+    """Apply one user's stored config to the module globals used by senders/LLM."""
+    global GROQ_API_KEY, GROQ_MODEL, WA_API_URL, WA_API_TOKEN, WA_WEBHOOK_SECRET, VERIFY_TOKEN
+    if user is None:
+        user = (_load_users().get(uid) or {})
+    cfg = user.get("config") or {}
+    CONFIG_OVERRIDE.clear()
+    CONFIG_OVERRIDE.update(cfg)
+    CONFIG_OVERRIDE["uid"] = uid
+    CONFIG_OVERRIDE["webhookUrl"] = str(user.get("webhookUrl") or _webhook_url(uid))
+
+    previous_token = WA_API_TOKEN
+    GROQ_API_KEY = str(cfg.get("groqKey") or "")
+    GROQ_MODEL = str(cfg.get("groqModel") or "meta-llama/llama-3.1-8b-instant")
+    WA_API_URL = str(cfg.get("wagateUrl") or "https://wagate.opendrap.website/v1").rstrip("/")
+    WA_API_TOKEN = str(cfg.get("wagateToken") or "")
+    WA_WEBHOOK_SECRET = str(cfg.get("webhookSecret") or "")
+    VERIFY_TOKEN = str(cfg.get("verifyToken") or "")
+    if previous_token != WA_API_TOKEN:
+        _WA_DEVICE_CACHE.update({"device": "", "at": 0.0})
+    _save_config(CONFIG_OVERRIDE)
+
+
+def send_template(to: str, template_id: str, language: str = "en",
+                  components: Optional[List[Any]] = None) -> None:
+    """Send a WhatsApp template through WaGate."""
+    template_id = str(template_id or "").strip()
+    if not template_id:
+        return
+    payload: Dict[str, Any] = {
+        "to": _wa_number(to),
+        "type": "template",
+        "template": {
+            "name": template_id,
+            "language": {"code": str(language or "en")},
+            "components": components or [],
+        },
+    }
+    _wagate_post(payload)
 
 
 _rebuild_registry()
@@ -1420,7 +1544,7 @@ def verify_webhook_signature(raw_body: bytes, signature: str, secret: Optional[s
 CORS_HEADERS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-User-Id, X-Session-Token",
     "Cache-Control": "no-store",
 }
 
@@ -1437,6 +1561,8 @@ def _agent_list_payload() -> Dict[str, Any]:
         "config": {
             "groq": bool(CONFIG_OVERRIDE.get("groqKey", "")),
             "wagate": bool(CONFIG_OVERRIDE.get("wagateToken", "")),
+            "uid": CONFIG_OVERRIDE.get("uid", ""),
+            "webhookUrl": CONFIG_OVERRIDE.get("webhookUrl", ""),
         },
     }
 
@@ -1457,6 +1583,30 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         return status, {**CORS_HEADERS, "Content-Type": "application/json; charset=utf-8"}, data
 
+    # Per-user webhook path: /uid0189/webhook
+    parts = [part for part in path.split("/") if part]
+    is_auth_path = len(parts) >= 2 and parts[0] == "api" and parts[1] == "auth"
+    auth_action_path = parts[2] if is_auth_path and len(parts) >= 3 else None
+    uid_path = None
+    if segment == "webhook" and len(parts) >= 2:
+        candidate = parts[-2]
+        if re.match(r"^uid[a-z0-9]+$", candidate, re.IGNORECASE):
+            uid_path = candidate
+
+    if uid_path:
+        activate_user_config(uid_path)
+    else:
+        header_uid = _header(headers, "x-user-id")
+        if header_uid and not is_auth_path:
+            header_token = _header(headers, "x-session-token")
+            users = _load_users()
+            key, user = _find_user(users, uid=header_uid)
+            if not user or not header_token or not hmac.compare_digest(
+                str(user.get("sessionToken", "")), header_token
+            ):
+                return respond(401, {"ok": False, "error": "invalid session"})
+            activate_user_config(key, user)
+
     # ---------------- health ----------------
     if segment in ("", "api", "index", "health"):
         return respond(200, {
@@ -1466,6 +1616,8 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             "agents": [a["id"] for a in all_agents()],
             "groq": bool(CONFIG_OVERRIDE.get("groqKey", "")),
             "wagate": bool(CONFIG_OVERRIDE.get("wagateToken", "")),
+            "uid": CONFIG_OVERRIDE.get("uid", ""),
+            "webhookUrl": CONFIG_OVERRIDE.get("webhookUrl", ""),
             "storage": "redis" if _redis_available() else "memory",
         })
 
@@ -1523,13 +1675,53 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             return respond(200, result)
         return respond(405, {"ok": False, "error": "method not allowed"})
 
+    # ---------------- templates ----------------
+    if segment == "templates":
+        if method == "GET":
+            try:
+                url = f"{WA_API_URL.rstrip('/')}/templates"
+                r = requests.get(
+                    url,
+                    headers={"Authorization": f"Bearer {WA_API_TOKEN}", "Accept": "application/json"},
+                    timeout=5,
+                )
+                if r.ok:
+                    return respond(200, r.json())
+            except Exception as exc:  # pragma: no cover - network dependent
+                print("templates fetch error:", exc)
+            fallback = [
+                {"id": "appointment_reminder", "name": "Appointment Reminder", "language": "en"},
+                {"id": "payment_receipt", "name": "Payment Receipt", "language": "en"},
+            ]
+            return respond(200, fallback)
+        return respond(405, {"ok": False, "error": "method not allowed"})
+
+    # ---------------- send a template ----------------
+    if segment == "send-template":
+        if method == "POST":
+            try:
+                payload = json.loads(body.decode("utf-8") or "{}")
+            except Exception:
+                return respond(400, {"ok": False, "error": "invalid json"})
+            to = str(payload.get("to") or "")
+            if not to:
+                return respond(400, {"ok": False, "error": "missing to"})
+            send_template(
+                to,
+                str(payload.get("templateId") or payload.get("template") or ""),
+                str(payload.get("language") or "en"),
+                payload.get("components") or [],
+            )
+            return respond(200, {"ok": True, "sent": True})
+        return respond(405, {"ok": False, "error": "method not allowed"})
+
     # ---------------- WhatsApp / WAGATE webhook ----------------
     if segment == "webhook":
         if method == "GET":
             token = (query.get("hub.verify_token") or [""])[0]
             challenge = (query.get("hub.challenge") or [""])[0]
-            expected = WA_WEBHOOK_SECRET or VERIFY_TOKEN
-            if expected and token == expected:
+            accepted = {value for value in (VERIFY_TOKEN, WA_WEBHOOK_SECRET) if value}
+            if (token and token in accepted) or (not accepted and not token):
                 return 200, {**CORS_HEADERS, "Content-Type": "text/plain"}, challenge.encode()
             return 403, {**CORS_HEADERS, "Content-Type": "text/plain"}, b"forbidden"
         if method == "POST":
@@ -1562,38 +1754,144 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             })
         return respond(405, {"ok": False, "error": "method not allowed"})
 
-    # ---------------- auth (register / login) ----------------
-    if segment == "auth":
+    # ---------------- auth: register / login / setup wizard ----------------
+    if is_auth_path:
         if method == "POST":
             try:
                 payload = json.loads(body.decode("utf-8") or "{}")
             except Exception:
                 return respond(400, {"ok": False, "error": "invalid json"})
-            action = payload.get("action")
+            action = str(payload.get("action") or auth_action_path or "login").strip().lower()
+            users = _load_users()
+
             if action == "register":
-                username = payload.get("username", "default")
-                users = _load_users()
-                users[username] = {
-                    "wagateUrl": payload.get("wagateUrl", ""),
-                    "wagateToken": payload.get("wagateToken", ""),
-                    "webhookSecret": payload.get("webhookSecret", ""),
-                    "verifyToken": payload.get("verifyToken", ""),
-                    "groqKey": payload.get("groqKey", ""),
-                    "groqModel": payload.get("groqModel", "meta-llama/llama-3.1-8b-instant"),
+                email = str(payload.get("email") or "").strip().lower()
+                password = str(payload.get("password") or "")
+                confirm = str(payload.get("confirmPassword") or payload.get("confirm_password") or "")
+                if not email and not payload.get("username"):
+                    return respond(400, {"ok": False, "error": "email or username is required"})
+                if email:
+                    _, existing = _find_user(users, email=email)
+                    if existing:
+                        return respond(409, {"ok": False, "error": "an account with this email already exists"})
+                if password and password != confirm:
+                    return respond(400, {"ok": False, "error": "passwords do not match"})
+                if not password and email:
+                    return respond(400, {"ok": False, "error": "password is required"})
+
+                uid = _new_uid(users)
+                session_token = secrets.token_urlsafe(24)
+                salt, digest = _hash_password(password) if password else ("", "")
+                user: Dict[str, Any] = {
+                    "uid": uid,
+                    "username": str(payload.get("username") or email).strip().lower(),
+                    "name": str(payload.get("name") or "").strip()[:80],
+                    "phone": str(payload.get("phone") or "").strip()[:40],
+                    "email": email,
+                    "passwordSalt": salt,
+                    "passwordHash": digest,
+                    "sessionToken": session_token,
+                    "webhookSecret": secrets.token_hex(16),
+                    "webhookUrl": _webhook_url(uid, headers),
+                    "config": {
+                        "wagateUrl": str(payload.get("wagateUrl") or "https://wagate.opendrap.website/v1").rstrip("/"),
+                        "wagateToken": str(payload.get("wagateToken") or ""),
+                        "verifyToken": str(payload.get("verifyToken") or ""),
+                        "webhookSecret": secrets.token_hex(16),
+                        "groqKey": "",
+                        "groqModel": "meta-llama/llama-3.1-8b-instant",
+                    },
+                    "createdAt": time.time(),
                 }
+                users[uid] = user
                 _save_users(users)
-                CONFIG_OVERRIDE.update(users[username])
-                _save_config(CONFIG_OVERRIDE)
-                return respond(200, {"ok": True, "message": "registered"})
-            elif action == "login":
-                username = payload.get("username", "default")
-                users = _load_users()
-                if username not in users:
-                    return respond(404, {"ok": False, "error": "user not found"})
-                config = users[username]
-                CONFIG_OVERRIDE.update(config)
-                _save_config(config)
-                return respond(200, {"ok": True, "message": "logged in", "config": config})
+                activate_user_config(uid, user)
+                return respond(200, {
+                    "ok": True,
+                    "message": "registered",
+                    "session": _session_payload(uid, user, headers),
+                })
+
+            if action == "login":
+                email = str(payload.get("email") or payload.get("username") or "").strip().lower()
+                password = str(payload.get("password") or "")
+                uid_key, user = _find_user(
+                    users,
+                    uid=payload.get("uid"),
+                    email=email,
+                    username=payload.get("username"),
+                )
+                if not user:
+                    return respond(404, {"ok": False, "error": "account not found"})
+                if user.get("passwordHash"):
+                    if not password or not _verify_password(user, password):
+                        return respond(401, {"ok": False, "error": "invalid password"})
+                # rotate session token on login
+                user["sessionToken"] = secrets.token_urlsafe(24)
+                _save_users(users)
+                activate_user_config(uid_key, user)
+                return respond(200, {
+                    "ok": True,
+                    "message": "logged in",
+                    "session": _session_payload(uid_key, user, headers),
+                })
+
+            if action == "session":
+                uid_key, user = _auth_user(payload, headers, users)
+                if not user:
+                    return respond(401, {"ok": False, "error": "invalid session"})
+                activate_user_config(uid_key, user)
+                return respond(200, {"ok": True, "session": _session_payload(uid_key, user, headers)})
+
+            if action in ("wagate", "connect"):
+                uid_key, user = _auth_user(payload, headers, users)
+                if not user:
+                    return respond(401, {"ok": False, "error": "invalid session"})
+                cfg = user.setdefault("config", {})
+                cfg["wagateUrl"] = str(payload.get("wagateUrl") or cfg.get("wagateUrl") or "https://wagate.opendrap.website/v1").rstrip("/")
+                cfg["wagateToken"] = str(payload.get("wagateToken") or cfg.get("wagateToken") or "")
+                cfg["verifyToken"] = str(payload.get("verifyToken") or cfg.get("verifyToken") or "")
+                cfg["webhookSecret"] = str(payload.get("webhookSecret") or cfg.get("webhookSecret") or secrets.token_hex(16))
+                user["webhookUrl"] = _webhook_url(uid_key, headers)
+                _save_users(users)
+                activate_user_config(uid_key, user)
+                return respond(200, {
+                    "ok": True,
+                    "message": "WaGate connected",
+                    "session": _session_payload(uid_key, user, headers),
+                })
+
+            if action == "groq":
+                uid_key, user = _auth_user(payload, headers, users)
+                if not user:
+                    return respond(401, {"ok": False, "error": "invalid session"})
+                cfg = user.setdefault("config", {})
+                cfg["groqKey"] = str(payload.get("groqKey") or cfg.get("groqKey") or "")
+                cfg["groqModel"] = str(payload.get("groqModel") or cfg.get("groqModel") or "meta-llama/llama-3.1-8b-instant")
+                _save_users(users)
+                activate_user_config(uid_key, user)
+                return respond(200, {
+                    "ok": True,
+                    "message": "Groq connected",
+                    "session": _session_payload(uid_key, user, headers),
+                })
+
+            if action == "config":
+                # Backward compatible: update the active user's whole config.
+                uid_key, user = _auth_user(payload, headers, users)
+                if user:
+                    cfg = user.setdefault("config", {})
+                    for key in ("wagateUrl", "wagateToken", "webhookSecret", "verifyToken", "groqKey", "groqModel"):
+                        if key in payload:
+                            cfg[key] = str(payload[key])
+                    user["webhookUrl"] = _webhook_url(uid_key, headers)
+                    _save_users(users)
+                    activate_user_config(uid_key, user)
+                else:
+                    CONFIG_OVERRIDE.update(payload)
+                    _save_config(CONFIG_OVERRIDE)
+                return respond(200, {"ok": True})
+
             return respond(400, {"ok": False, "error": "unknown action"})
         return respond(405, {"ok": False, "error": "method not allowed"})
 

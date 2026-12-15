@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -48,6 +49,11 @@ class DevHandler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(PUBLIC), **kwargs)
 
     # -- helpers ---------------------------------------------------------
+    def _is_api_path(self) -> bool:
+        return self.path == "/api" or self.path.startswith("/api/") or bool(
+            re.match(r"^/uid[a-z0-9]+/webhook/?", self.path, re.IGNORECASE)
+        )
+
     def _api(self, method: str) -> None:
         parsed = urlparse(self.path)
         length = int(self.headers.get("content-length") or 0)
@@ -64,23 +70,23 @@ class DevHandler(SimpleHTTPRequestHandler):
             self.wfile.write(payload)
 
     def end_headers(self) -> None:
-        if not (self.path == "/api" or self.path.startswith("/api/")):
+        if not self._is_api_path():
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
     # -- verbs -----------------------------------------------------------
     def do_GET(self) -> None:  # noqa: N802
-        if self.path == "/api" or self.path.startswith("/api/"):
+        if self._is_api_path():
             return self._api("GET")
         return super().do_GET()
 
     def do_POST(self) -> None:  # noqa: N802
-        if self.path == "/api" or self.path.startswith("/api/"):
+        if self._is_api_path():
             return self._api("POST")
         self.send_error(405, "POST is only supported on /api/*")
 
     def do_OPTIONS(self) -> None:  # noqa: N802
-        if self.path == "/api" or self.path.startswith("/api/"):
+        if self._is_api_path():
             return self._api("OPTIONS")
         self.send_error(404)
 

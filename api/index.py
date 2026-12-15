@@ -1,138 +1,66 @@
-"""Health / service info. Vercel routes /api and /api/index here."""
+"""Vercel WSGI entry point.
+
+All /api/* requests and per-user /uidXXXX/webhook URLs are forwarded to the
+single router in core.py, so local dev_server.py and Vercel behave identically.
+"""
 
 import json
 import os
+import re
 import sys
+from urllib.parse import parse_qs
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core import make_handler, _agent_list_payload  # noqa: E402
+from core import route  # noqa: E402
 
-handler = make_handler()
+STATUS_TEXT = {
+    200: "200 OK",
+    204: "204 No Content",
+    400: "400 Bad Request",
+    401: "401 Unauthorized",
+    403: "403 Forbidden",
+    404: "404 Not Found",
+    405: "405 Method Not Allowed",
+    409: "409 Conflict",
+    500: "500 Internal Server Error",
+}
 
-# Ensure a data folder exists for persisting UI config across restarts
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
-if not os.path.exists(DATA_DIR):
-    os.makedirs(DATA_DIR, exist_ok=True)
-CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
 
-
-def _load_config_file():
-    """Read stored UI config from disk, if present."""
+def _core(environ, start_response):
+    path = environ.get("PATH_INFO", "/") or "/"
+    method = (environ.get("REQUEST_METHOD") or "GET").upper()
     try:
-        with open(CONFIG_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+        length = int(environ.get("CONTENT_LENGTH") or 0)
+    except (TypeError, ValueError):
+        length = 0
+    raw = environ["wsgi.input"].read(length) if length else b""
+    query = parse_qs(environ.get("QUERY_STRING", ""))
+    headers = {
+        key[5:].replace("_", "-"): value
+        for key, value in environ.items()
+        if key.startswith("HTTP_")
+    }
+    if environ.get("CONTENT_TYPE"):
+        headers["Content-Type"] = environ["CONTENT_TYPE"]
 
-
-def _save_config_file(payload):
-    """Write UI config to disk."""
-    try:
-        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        print("Failed to write config file:", e)
-
-
-def _api_config_post(body):
-    """Handle POST /api/config – store overrides so core picks them up on next request."""
-    # Update the in‑memory override dict that core.py reads
-    if hasattr(core, "CONFIG_OVERRIDE") and isinstance(core.CONFIG_OVERRIDE, dict):
-        core.CONFIG_OVERRIDE.update(body)
-    # Persist to disk so it survives a restart
-    _save_config_file(body)
-    return {"ok": True}
-
-
-def _api_templates_get():
-    """GET /api/templates – return available templates using stored Wagate config."""
-    # Read stored config
-    stored = _load_config_file()
-    wagate_url = stored.get("wagateUrl") or os.environ.get("WA_API_URL") or "https://wagate.opendrap.website/v1"
-    wagate_token = stored.get("wagateToken") or os.environ.get("WA_API_TOKEN") or ""
-
-    # Attempt a minimal call to Wagate's /v1/templates endpoint (best‑effort).
-    # If the call fails we return a small dummy list so the UI never breaks.
-    try:
-        import requests
-        headers = {
-            "Authorization": f"Bearer {wagate_token}",
-            "Content-Type": "application/json",
-        }
-        r = requests.get(f"{wagate_url}/templates", headers=headers, timeout=5)
-        if r.ok:
-            return r.json()  # expect list of template objects
-    except Exception as e:
-        print("Templates fetch error:", e)
-
-    # Fallback dummy templates
-    return [
-        {"id": "temp1", "name": "Appointment Reminder", "language": "en", "components": [{"type": "header", "parameters": [{"type": "text", "text": "Your appointment is tomorrow at {1}."}]}, {"type": "button", "sub_type": "quick_reply", "parameters": [{"type": "quick_reply", "index": 0, "title": "Confirm"}, {"type": "quick_reply", "index": 1, "title": "Cancel"}]}]},
-        {"id": "temp2", "name": "Payment Receipt", "language": "en", "components": [{"type": "body", "parameters": [{"type": "text", "text": "Your payment of {1} has been received."}]}, {"type": "button", "sub_type": "quick_reply", "parameters": [{"type": "quick_reply", "index": 0, "title": "Ok"}]}]},
-    ]
+    status, extra_headers, payload = route(method, path, query, raw, headers)
+    response_headers = list(extra_headers.items())
+    if not any(k.lower() == "content-length" for k, _ in response_headers):
+        response_headers.append(("Content-Length", str(len(payload))))
+    start_response(STATUS_TEXT.get(status, f"{status} Status"), response_headers)
+    return [payload]
 
 
 def application(environ, start_response):
-    """WSGI entrypoint required by Vercel Python runtime."""
-    path = environ.get("PATH_INFO", "/")
-    method = environ.get("REQUEST_METHOD", "GET")
+    path = environ.get("PATH_INFO", "/") or "/"
+    if path == "/" or path == "/api" or path == "/api/index":
+        return _core(environ, start_response)
+    if path.startswith("/api/") or re.match(r"^/uid[a-z0-9]+/webhook/?$", path, re.IGNORECASE):
+        return _core(environ, start_response)
 
-    # ---- POST /api/config ----
-    if path == "/api/config" and method == "POST":
-        try:
-            content_length = int(environ.get("CONTENT_LENGTH", 0))
-            raw = environ["wsgi.input"].read(content_length) if content_length else b""
-            body = json.loads(raw.decode("utf-8")) if raw else {}
-        except Exception as e:
-            body = {}
-        result = _api_config_post(body)
-        body_bytes = json.dumps(result).encode()
-        status = "200 OK"
-        response_headers = [
-            ("Content-type", "application/json"),
-            ("Content-Length", str(len(body_bytes))),
-        ]
-        start_response(status, response_headers)
-        return [body_bytes]
-
-    # ---- GET /api/templates ----
-    if path == "/api/templates" and method == "GET":
-        result = _api_templates_get()
-        body_bytes = json.dumps(result).encode()
-        status = "200 OK"
-        response_headers = [
-            ("Content-type", "application/json"),
-            ("Content-Length", str(len(body_bytes))),
-        ]
-        start_response(status, response_headers)
-        return [body_bytes]
-
-    # ---- GET /api/agent ----
-    if path == "/api/agent" and method == "GET":
-        result = _agent_list_payload()
-        body_bytes = json.dumps(result).encode()
-        status = "200 OK"
-        response_headers = [
-            ("Content-type", "application/json"),
-            ("Content-Length", str(len(body_bytes))),
-        ]
-        start_response(status, response_headers)
-        return [body_bytes]
-
-    # ---- default health ----
-    body = json.dumps({
-        "ok": True,
-        "service": "dam-whatsapp-agent",
-        "active": handler.active_agent()["id"] if hasattr(handler, 'active_agent') else "unknown",
-        "agents": [a["id"] for a in handler.all_agents()] if hasattr(handler, 'all_agents') else [],
-        "groq": bool(os.environ.get("GROQ_API_KEY", "")),
-        "wagate": bool(os.environ.get("WA_API_TOKEN", "")),
-    }).encode()
-    status = "200 OK"
-    response_headers = [
-        ("Content-type", "application/json"),
-        ("Content-Length", str(len(body))),
-    ]
-    start_response(status, response_headers)
+    # Anything else is handled by Vercel's static file layer; return a clean 404
+    # if it ever reaches the function.
+    body = json.dumps({"ok": False, "error": "not found"}).encode()
+    start_response("404 Not Found", [("Content-Type", "application/json"), ("Content-Length", str(len(body)))])
     return [body]

@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="auth.css" />
 <style>
   :root {
     --bg: #070b12;
@@ -457,6 +458,11 @@
   .emoji-grid button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: #0a1424; font-size: 16px; }
   .emoji-grid button.sel { border-color: var(--accent); background: rgba(6, 214, 160, .12); }
   .modal-error { color: var(--danger); font-size: 11.5px; min-height: 15px; }
+  .tpl-list { display: flex; flex-direction: column; gap: 6px; max-height: 150px; overflow-y: auto; margin-top: 4px; }
+  .tpl-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-soft); border-radius: 9px; background: rgba(10, 20, 36, .6); font-size: 11.5px; }
+  .tpl-item strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tpl-item button { border: 1px solid var(--border); background: transparent; color: var(--muted); border-radius: 7px; padding: 4px 8px; font-size: 10.5px; }
+  .tpl-empty { font-size: 11px; color: var(--muted-2); }
 
   .toasts { position: fixed; right: 18px; bottom: 18px; z-index: 200; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
   .toast {
@@ -557,36 +563,7 @@
 </head>
 <body class="locked">
 
-<!-- Full-screen login gate -->
-<div class="login-screen" id="loginScreen">
-  <div class="login-card">
-    <div class="login-brand">
-      <div class="brand-mark">W</div>
-      <div><h1>DAM Workflow Studio</h1></div>
-    </div>
-    <p class="sub">Sign in to access the builder. New here? Switch to <strong>Register</strong> and enter your WaGate / webhook / Groq details.</p>
-    <div class="login-tabs">
-      <button type="button" id="tabLogin" class="active">Login</button>
-      <button type="button" id="tabRegister">Register</button>
-    </div>
-    <form id="loginForm">
-      <div class="field">
-        <label for="loginUsername">Username</label>
-        <input id="loginUsername" placeholder="myuser" autocomplete="username" required />
-      </div>
-      <div id="registerFields" hidden>
-        <div class="field"><label for="regWagateUrl">WaGate URL</label><input id="regWagateUrl" placeholder="https://wagate.opendrap.website/v1" /></div>
-        <div class="field"><label for="regWagateToken">WaGate Token</label><input id="regWagateToken" placeholder="your-wagate-token" /></div>
-        <div class="field"><label for="regWebhookSecret">Webhook Secret</label><input id="regWebhookSecret" placeholder="optional" /></div>
-        <div class="field"><label for="regVerifyToken">Verify Token</label><input id="regVerifyToken" placeholder="optional" /></div>
-        <div class="field"><label for="regGroqKey">Groq API Key</label><input id="regGroqKey" placeholder="your-groq-api-key" /></div>
-        <div class="field"><label for="regGroqModel">Groq Model</label><input id="regGroqModel" placeholder="meta-llama/llama-3.1-8b-instant" /></div>
-      </div>
-      <div class="login-error" id="loginError" role="alert"></div>
-      <button type="submit" class="btn primary login-submit" id="loginSubmit">Login</button>
-    </form>
-  </div>
-</div>
+<div id="authRoot"></div>
 
 <header class="topbar">
   <div class="brand">
@@ -784,6 +761,46 @@
   </div>
 </div>
 
+<!-- ============ template studio modal ============ -->
+<div class="overlay" id="templateOverlay" hidden>
+  <div class="modal" style="max-width:560px;" role="dialog" aria-modal="true" aria-labelledby="templateModalTitle">
+    <div class="modal-head">
+      <div>
+        <h3 id="templateModalTitle">Template studio</h3>
+        <p>Fetch WaGate templates, customise a new one, and send it to a WhatsApp number.</p>
+      </div>
+      <button class="modal-close" data-close="templateOverlay" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="tplName">Template name / id</label>
+        <input id="tplName" maxlength="60" placeholder="appointment_reminder" />
+      </div>
+      <div class="field">
+        <label for="tplBody">Message body</label>
+        <textarea id="tplBody" placeholder="Hi {1}, your appointment is confirmed."></textarea>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label for="tplBtn1">Button 1</label><input id="tplBtn1" placeholder="Confirm" /></div>
+        <div class="field"><label for="tplBtn2">Button 2</label><input id="tplBtn2" placeholder="Cancel" /></div>
+      </div>
+      <div class="field">
+        <label for="tplTo">Send to number</label>
+        <input id="tplTo" placeholder="919876543210" />
+        <small>Used only when you press “Send template”.</small>
+      </div>
+      <div class="panel-head" style="margin:6px 0 0;"><span>Saved templates</span></div>
+      <div class="tpl-list" id="tplList"></div>
+      <div class="modal-error" id="tplError" role="alert"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="tplFetch">Fetch</button>
+      <button class="btn" id="tplSave">Save</button>
+      <button class="btn primary" id="tplSend">Send template</button>
+    </div>
+  </div>
+</div>
+
 <!-- ============ settings modal ============ -->
 <div class="overlay" id="settingsOverlay" hidden>
   <div class="modal" style="max-width:430px;" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
@@ -812,6 +829,7 @@
 <input type="file" id="importFile" accept="application/json,.json" hidden />
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
+<script src="auth.js"></script>
 <script>
 (() => {
   'use strict';
@@ -1823,6 +1841,93 @@
   });
 
   /* ------------------------------------------------------------------
+     Template studio
+  ------------------------------------------------------------------ */
+  const TPL_KEY = 'dam-whatsapp-templates/v1';
+  let templates = [];
+  let editingTemplate = null;
+
+  function loadTemplates() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(TPL_KEY) || '[]');
+      templates = Array.isArray(parsed) ? parsed : [];
+    } catch (err) { templates = []; }
+  }
+
+  function saveTemplates() {
+    try { localStorage.setItem(TPL_KEY, JSON.stringify(templates)); } catch (err) {}
+    renderTemplates();
+  }
+
+  function renderTemplates() {
+    const list = $('#tplList');
+    if (!list) return;
+    if (!templates.length) {
+      list.innerHTML = '<p class="tpl-empty">No saved templates yet. Press Fetch or create one above.</p>';
+      return;
+    }
+    list.innerHTML = templates.map((tpl) => `
+      <div class="tpl-item" data-tpl="${esc(tpl.name)}">
+        <strong>${esc(tpl.name)}</strong>
+        <button type="button" data-act="tpl-edit">Edit</button>
+        <button type="button" data-act="tpl-delete">Delete</button>
+      </div>`).join('');
+  }
+
+  function fillTemplate(tpl) {
+    editingTemplate = tpl ? tpl.name : null;
+    $('#tplName').value = tpl ? tpl.name : '';
+    $('#tplBody').value = tpl ? (tpl.body || '') : '';
+    const buttons = (tpl && tpl.buttons) || [];
+    $('#tplBtn1').value = buttons[0] || '';
+    $('#tplBtn2').value = buttons[1] || '';
+    $('#tplError').textContent = '';
+  }
+
+  function templateFromForm() {
+    const name = $('#tplName').value.trim();
+    const buttons = [$('#tplBtn1').value.trim(), $('#tplBtn2').value.trim()].filter(Boolean);
+    return { name, body: $('#tplBody').value.trim(), buttons };
+  }
+
+  function templateComponents(tpl) {
+    const components = [];
+    if (tpl.body) components.push({ type: 'body', parameters: [{ type: 'text', text: tpl.body }] });
+    if (tpl.buttons && tpl.buttons.length) {
+      components.push({
+        type: 'button',
+        sub_type: 'quick_reply',
+        parameters: tpl.buttons.map((title, index) => ({ type: 'quick_reply', index, title })),
+      });
+    }
+    return components;
+  }
+
+  function openTemplateModal() {
+    loadTemplates();
+    renderTemplates();
+    $('#tplError').textContent = '';
+    openModal('#templateOverlay');
+  }
+
+  async function fetchTemplates() {
+    try {
+      const data = await api('/api/templates', { method: 'GET' });
+      const incoming = Array.isArray(data) ? data : [];
+      incoming.forEach((tpl) => {
+        const name = String(tpl.name || tpl.id || '').trim();
+        if (!name) return;
+        const existing = templates.find((t) => t.name === name);
+        if (!existing) templates.push({ name, body: '', buttons: [], source: tpl });
+      });
+      saveTemplates();
+      toast(`Fetched ${incoming.length} template(s)`);
+    } catch (err) {
+      $('#tplError').textContent = 'Could not fetch templates.';
+    }
+  }
+
+  /* ------------------------------------------------------------------
      Wiring
   ------------------------------------------------------------------ */
   function bind() {
@@ -1856,16 +1961,48 @@
       save();
     });
 
-    $('#btnFetchTemplates').addEventListener('click', async () => {
+    $('#btnFetchTemplates').addEventListener('click', openTemplateModal);
+    $('#tplFetch').addEventListener('click', fetchTemplates);
+    $('#tplSave').addEventListener('click', () => {
+      const tpl = templateFromForm();
+      if (!tpl.name) { $('#tplError').textContent = 'Give the template a name.'; return; }
+      const index = templates.findIndex((t) => t.name === tpl.name);
+      if (index >= 0) templates[index] = tpl; else templates.push(tpl);
+      editingTemplate = tpl.name;
+      saveTemplates();
+      toast('Template saved');
+    });
+    $('#tplSend').addEventListener('click', async () => {
+      const tpl = templateFromForm();
+      const to = $('#tplTo').value.trim();
+      if (!tpl.name || !to) { $('#tplError').textContent = 'Enter a template name and a number.'; return; }
       try {
-        const data = await api('/api/templates', { method: 'GET' });
-        const count = Array.isArray(data) ? data.length : 0;
-        toast(`Fetched ${count} template(s)`);
-        if (count && window.console) console.log('Templates:', data);
-        // Optionally, you can now use these templates in workflow nodes.
+        await api('/api/send-template', {
+          method: 'POST',
+          body: JSON.stringify({
+            to, templateId: tpl.name, language: 'en', components: templateComponents(tpl)
+          }),
+        });
+        $('#tplError').textContent = '';
+        toast('Template sent');
       } catch (err) {
-        toast('Failed to fetch templates', 'err');
+        $('#tplError').textContent = 'Could not send template.';
       }
+    });
+    $('#tplList').addEventListener('click', (event) => {
+      const item = event.target.closest('[data-tpl]');
+      if (!item) return;
+      const name = item.dataset.tpl;
+      const tpl = templates.find((t) => t.name === name);
+      if (!tpl) return;
+      const action = event.target.closest('[data-act]');
+      if (action && action.dataset.act === 'tpl-delete') {
+        templates = templates.filter((t) => t.name !== name);
+        if (editingTemplate === name) fillTemplate(null);
+        saveTemplates();
+        return;
+      }
+      fillTemplate(tpl);
     });
 
     $('#btnSettings').addEventListener('click', () => {
@@ -1897,7 +2034,7 @@
     document.addEventListener('keydown', (event) => {
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
       if (event.key === 'Escape') {
-        ['#agentOverlay', '#confirmOverlay', '#settingsOverlay'].forEach((sel) => {
+        ['#agentOverlay', '#confirmOverlay', '#settingsOverlay', '#templateOverlay'].forEach((sel) => {
           if (!$(sel).hidden) closeModal(sel);
         });
       }
@@ -1921,58 +2058,12 @@
   renderAll();
   bind();
 
-  /* ------------------------------------------------------------------
-     Auth gate – the builder is only shown after login / register
-  ------------------------------------------------------------------ */
-  let authMode = 'login';
-  function setAuthMode(mode) {
-    authMode = mode;
-    $('#tabLogin').classList.toggle('active', mode === 'login');
-    $('#tabRegister').classList.toggle('active', mode === 'register');
-    $('#registerFields').hidden = mode !== 'register';
-    $('#loginSubmit').textContent = mode === 'login' ? 'Login' : 'Register';
-    $('#loginError').textContent = '';
-  }
-  $('#tabLogin').addEventListener('click', () => setAuthMode('login'));
-  $('#tabRegister').addEventListener('click', () => setAuthMode('register'));
-
-  function unlockApp() {
-    document.body.classList.remove('locked');
-    $('#loginScreen').hidden = true;
+  /* Shared auth module handles login, registration and onboarding. */
+  window.addEventListener('wa:auth', () => {
     $('#btnFetchTemplates').disabled = false;
+    renderAll();
     bootstrapBackend();
-  }
-
-  $('#loginForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const username = $('#loginUsername').value.trim();
-    if (!username) { $('#loginError').textContent = 'Enter a username.'; return; }
-    const payload = { username, action: authMode };
-    if (authMode === 'register') {
-      payload.wagateUrl = $('#regWagateUrl').value.trim() || 'https://wagate.opendrap.website/v1';
-      payload.wagateToken = $('#regWagateToken').value.trim();
-      payload.webhookSecret = $('#regWebhookSecret').value.trim();
-      payload.verifyToken = $('#regVerifyToken').value.trim();
-      payload.groqKey = $('#regGroqKey').value.trim();
-      payload.groqModel = $('#regGroqModel').value.trim() || 'meta-llama/llama-3.1-8b-instant';
-    }
-    try {
-      const resp = await fetch(`/api/auth/${authMode}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await resp.json();
-      if (!data.ok) { $('#loginError').textContent = data.error || 'Authentication failed.'; return; }
-      localStorage.setItem('wa-auth', JSON.stringify({ username }));
-      $('#loginError').textContent = '';
-      unlockApp();
-    } catch (err) {
-      $('#loginError').textContent = 'Cannot reach the server.';
-    }
   });
-
-  if (localStorage.getItem('wa-auth')) unlockApp();
 
   renderPreview(true);
   sizeStage();
@@ -1982,17 +2073,5 @@
   });
 })();
 </script>
-<style>
-/* Auth overlay responsive */
-#authOverlay .modal {
-  width: 95%;
-  max-width: 420px;
-  margin: 2.5% auto;
-  overflow: auto;
-}
-@media (max-width: 599px) {
-  #authOverlay .modal { width: 100%; margin: 0; }
-}
-</style>
 </body>
 </html>

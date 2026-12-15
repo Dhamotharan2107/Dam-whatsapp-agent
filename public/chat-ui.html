@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="auth.css" />
 <style>
   :root {
     --bg: #070b12;
@@ -423,56 +424,7 @@
 </head>
 <body class="locked">
 
-<!-- Full-screen login gate: nothing else is shown until login/register succeeds -->
-<div class="login-screen" id="loginScreen">
-  <div class="login-card">
-    <div class="login-brand">
-      <div class="brand-mark">D</div>
-      <div>
-        <h1>DAM WhatsApp Agent</h1>
-      </div>
-    </div>
-    <p class="sub">Sign in to access the chat. New here? Switch to <strong>Register</strong> and enter your WaGate / webhook / Groq details.</p>
-    <div class="login-tabs">
-      <button type="button" id="tabLogin" class="active">Login</button>
-      <button type="button" id="tabRegister">Register</button>
-    </div>
-    <form id="loginForm">
-      <div class="field">
-        <label for="loginUsername">Username</label>
-        <input id="loginUsername" placeholder="myuser" autocomplete="username" required />
-      </div>
-      <div id="registerFields" hidden>
-        <div class="field">
-          <label for="regWagateUrl">WaGate URL</label>
-          <input id="regWagateUrl" placeholder="https://wagate.opendrap.website/v1" />
-        </div>
-        <div class="field">
-          <label for="regWagateToken">WaGate Token</label>
-          <input id="regWagateToken" placeholder="your-wagate-token" />
-        </div>
-        <div class="field">
-          <label for="regWebhookSecret">Webhook Secret</label>
-          <input id="regWebhookSecret" placeholder="optional" />
-        </div>
-        <div class="field">
-          <label for="regVerifyToken">Verify Token</label>
-          <input id="regVerifyToken" placeholder="optional" />
-        </div>
-        <div class="field">
-          <label for="regGroqKey">Groq API Key</label>
-          <input id="regGroqKey" placeholder="your-groq-api-key" />
-        </div>
-        <div class="field">
-          <label for="regGroqModel">Groq Model</label>
-          <input id="regGroqModel" placeholder="meta-llama/llama-3.1-8b-instant" />
-        </div>
-      </div>
-      <div class="login-error" id="loginError" role="alert"></div>
-      <button type="submit" class="btn primary login-submit" id="loginSubmit">Login</button>
-    </form>
-  </div>
-</div>
+<div id="authRoot"></div>
 
 <header class="pagebar">
   <div class="brand">
@@ -599,29 +551,7 @@
   </div>
 </div>
 
-<!-- Auth overlay -->
-<div class="overlay" id="authOverlay" hidden>
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
-    <div class="modal-head">
-      <div>
-        <h3 id="authModalTitle">Login / Register</h3>
-        <p>Enter a username. The first time you use a name it will be registered.</p>
-      </div>
-      <button class="modal-close" data-close="authOverlay" aria-label="Close">✕</button>
-    </div>
-    <form id="authForm">
-      <div class="field">
-        <label for="authUsername">Username</label>
-        <input id="authUsername" placeholder="myuser" required />
-      </div>
-      <div class="modal-foot">
-        <button type="button" class="btn ghost" data-close="authOverlay">Cancel</button>
-        <button type="submit" class="btn primary" id="authSubmit">Login</button>
-      </div>
-    </form>
-  </div>
-</div>
-
+<script src="auth.js"></script>
 <script>
 (() => {
   'use strict';
@@ -1087,79 +1017,13 @@
       loadAgents();
     });
   });
-  /* ------------------------------------------------------------------
-     Auth gate – the chat UI is only shown after login / register
-  ------------------------------------------------------------------ */
-  let authMode = 'login';
-  function setAuthMode(mode) {
-    authMode = mode;
-    $('#tabLogin').classList.toggle('active', mode === 'login');
-    $('#tabRegister').classList.toggle('active', mode === 'register');
-    $('#registerFields').hidden = mode !== 'register';
-    $('#loginSubmit').textContent = mode === 'login' ? 'Login' : 'Register';
-    $('#loginError').textContent = '';
-  }
-  $('#tabLogin').addEventListener('click', () => setAuthMode('login'));
-  $('#tabRegister').addEventListener('click', () => setAuthMode('register'));
-
-  function unlockApp() {
-    document.body.classList.remove('locked');
-    $('#loginScreen').hidden = true;
+  /* Shared auth module handles login, registration and onboarding. */
+  window.addEventListener('wa:auth', () => {
     $('#send').disabled = false;
-    loadCfg();
     renderHeader();
     loadAgents();
-  }
-
-  $('#loginForm').addEventListener('submit', async e => {
-    e.preventDefault();
-    const username = $('#loginUsername').value.trim();
-    if (!username) { $('#loginError').textContent = 'Enter a username.'; return; }
-    const payload = { username, action: authMode };
-    if (authMode === 'register') {
-      payload.wagateUrl = $('#regWagateUrl').value.trim() || 'https://wagate.opendrap.website/v1';
-      payload.wagateToken = $('#regWagateToken').value.trim();
-      payload.webhookSecret = $('#regWebhookSecret').value.trim();
-      payload.verifyToken = $('#regVerifyToken').value.trim();
-      payload.groqKey = $('#regGroqKey').value.trim();
-      payload.groqModel = $('#regGroqModel').value.trim() || 'meta-llama/llama-3.1-8b-instant';
-    }
-    try {
-      const resp = await fetch(`/api/auth/${authMode}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await resp.json();
-      if (!data.ok) { $('#loginError').textContent = data.error || 'Authentication failed.'; return; }
-      localStorage.setItem('wa-auth', JSON.stringify({ username }));
-      $('#loginError').textContent = '';
-      unlockApp();
-    } catch (err) {
-      $('#loginError').textContent = 'Cannot reach the server.';
-    }
   });
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') { closePop(); closeSettings(); }
-  });
-
-  /* ------------------------------------------------------------------ */
-  // If a previous session exists, unlock immediately; otherwise stay on the gate.
-  if (localStorage.getItem('wa-auth')) unlockApp();
 })();
 </script>
-<style>
-/* Auth overlay responsive */
-#authOverlay .modal {
-  width: 95%;
-  max-width: 420px;
-  margin: 2.5% auto;
-  overflow: auto;
-}
-@media (max-width: 599px) {
-  #authOverlay .modal { width: 100%; margin: 0; }
-}
-</style>
 </body>
 </html>
