@@ -4,17 +4,29 @@
     "api/chat.py": { "includeFiles": "core.py" },
     "api/agent.py": { "includeFiles": "core.py" },
     "api/webhook.py": { "includeFiles": "core.py" },
-    "api/auth/[action].py": { "includeFiles": "core.py" }
+    "api/config.py": { "includeFiles": "core.py" },
+    "api/health.py": { "includeFiles": "core.py" },
+    "api/templates.py": { "includeFiles": "core.py" },
+    "api/send_template.py": { "includeFiles": "core.py" },
+    "api/auth/register.py": { "includeFiles": "core.py" },
+    "api/auth/login.py": { "includeFiles": "core.py" },
+    "api/auth/session.py": { "includeFiles": "core.py" },
+    "api/auth/wagate.py": { "includeFiles": "core.py" },
+    "api/auth/connect.py": { "includeFiles": "core.py" },
+    "api/auth/groq.py": { "includeFiles": "core.py" },
+    "api/auth/mcp_list.py": { "includeFiles": "core.py" },
+    "api/auth/mcp_add.py": { "includeFiles": "core.py" },
+    "api/auth/mcp_update.py": { "includeFiles": "core.py" },
+    "api/auth/mcp_delete.py": { "includeFiles": "core.py" },
+    "api/auth/mcp_test.py": { "includeFiles": "core.py" },
+    "api/auth/config.py": { "includeFiles": "core.py" }
   },
   "rewrites": [
     { "source": "/builder", "destination": "/workflow-builder.html" },
     { "source": "/chat", "destination": "/chat-ui.html" },
-    { "source": "/api/auth", "destination": "/api/index" },
-    { "source": "/api/auth/:path*", "destination": "/api/index" },
-    { "source": "/api/templates", "destination": "/api/index" },
-    { "source": "/api/send-template", "destination": "/api/index" },
-    { "source": "/api/config", "destination": "/api/index" },
-    { "source": "/api/health", "destination": "/api/index" },
-    { "source": "/:uid/webhook", "destination": "/api/index" }
+    { "source": "/dashboard", "destination": "/dashboard.html" },
+    { "source": "/multi-mcp", "destination": "/mcp.html" },
+    { "source": "/api/send-template", "destination": "/api/send_template" },
+    { "source": "/:uid/webhook", "destination": "/api/webhook?uid=:uid" }
   ]
 }

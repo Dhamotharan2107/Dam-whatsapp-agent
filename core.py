@@ -47,9 +47,19 @@ USERS_FILE = os.path.join(DATA_DIR, "users.json")
 
 CONFIG_OVERRIDE: Dict[str, str] = {}
 from typing import Any, Dict, Iterable, List, Optional, Tuple
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import requests
+
+try:  # PostgreSQL persistence for accounts, configs and MCP connections.
+    import psycopg2
+    from psycopg2.extras import Json  # noqa: F401
+
+    _HAVE_POSTGRES = True
+except Exception:  # pragma: no cover - optional on minimal local installs
+    psycopg2 = None  # type: ignore
+    Json = None  # type: ignore
+    _HAVE_POSTGRES = False
 
 # Try to import chromaDB for vector-based retrieval.
 # If it is not installed the project continues to work with the
@@ -97,6 +107,16 @@ except Exception as e:
 
 REDIS_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "").rstrip("/")
 REDIS_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
+
+# PostgreSQL (Aiven) stores accounts, per-user WaGate/Groq config and MCP servers.
+# Set DATABASE_URL in the Vercel project settings (never commit the password).
+DATABASE_URL = (
+    os.environ.get("DATABASE_URL")
+    or os.environ.get("POSTGRES_URL")
+    or os.environ.get("AIVEN_DATABASE_URL")
+    or ""
+).strip()
+_DB_SCHEMA_READY = False
 
 DEFAULT_AGENT = os.environ.get("DEFAULT_AGENT", "clinic").strip().lower() or "clinic"
 PORTFOLIO = "https://dhamotharan.in"
@@ -686,22 +706,156 @@ def _rebuild_registry() -> None:
         _STATE["active"] = DEFAULT_AGENT
 
 
-def _load_users() -> Dict[str, Dict[str, str]]:
-    """Load stored user configs from users.json."""
+_USERS_CACHE: Dict[str, Any] = {}
+
+
+def _db_connect():
+    """Open a PostgreSQL connection and make sure the tiny schema exists."""
+    global _DB_SCHEMA_READY
+    if not _HAVE_POSTGRES or not DATABASE_URL:
+        return None
+    try:
+        conn = psycopg2.connect(DATABASE_URL, connect_timeout=5)
+    except Exception as exc:
+        print("Postgres connect error:", str(exc)[:180])
+        return None
+    if not _DB_SCHEMA_READY:
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS dam_users (
+                        uid TEXT PRIMARY KEY,
+                        email TEXT,
+                        username TEXT,
+                        data JSONB NOT NULL,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """
+                )
+                cur.execute(
+                    "CREATE INDEX IF NOT EXISTS dam_users_email_idx ON dam_users (lower(email))"
+                )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS dam_state (
+                        key TEXT PRIMARY KEY,
+                        value JSONB NOT NULL,
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """
+                )
+            conn.commit()
+            _DB_SCHEMA_READY = True
+        except Exception as exc:
+            conn.rollback()
+            print("Postgres schema error:", str(exc)[:180])
+    return conn
+
+
+def _db_load_users() -> Optional[Dict[str, Any]]:
+    conn = _db_connect()
+    if conn is None:
+        return None
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT uid, data FROM dam_users")
+            rows = cur.fetchall()
+        users: Dict[str, Any] = {}
+        for uid, data in rows:
+            if isinstance(data, str):
+                try:
+                    data = json.loads(data)
+                except Exception:
+                    continue
+            if isinstance(data, dict):
+                key = str(data.get("uid") or uid)
+                users[key] = data
+        return users
+    except Exception as exc:
+        print("Postgres load users error:", str(exc)[:180])
+        return None
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _db_save_users(users: Dict[str, Any]) -> None:
+    conn = _db_connect()
+    if conn is None:
+        return
+    try:
+        with conn.cursor() as cur:
+            for uid, user in users.items():
+                if not isinstance(user, dict):
+                    continue
+                cur.execute(
+                    """
+                    INSERT INTO dam_users (uid, email, username, data, updated_at)
+                    VALUES (%s, %s, %s, %s, NOW())
+                    ON CONFLICT (uid) DO UPDATE SET
+                        email = EXCLUDED.email,
+                        username = EXCLUDED.username,
+                        data = EXCLUDED.data,
+                        updated_at = NOW()
+                    """,
+                    (
+                        str(uid),
+                        str(user.get("email") or ""),
+                        str(user.get("username") or ""),
+                        Json(user),
+                    ),
+                )
+        conn.commit()
+    except Exception as exc:
+        conn.rollback()
+        print("Postgres save users error:", str(exc)[:180])
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _load_users() -> Dict[str, Any]:
+    """Load users from PostgreSQL, falling back to users.json/memory/Redis."""
+    global _USERS_CACHE
+    db_users = _db_load_users()
+    if db_users:
+        _USERS_CACHE = db_users
+        return db_users
+    if _USERS_CACHE:
+        return _USERS_CACHE
     try:
         with open(USERS_FILE, encoding="utf-8") as f:
-            return json.load(f)
+            data = json.load(f)
+        if isinstance(data, dict) and data:
+            _USERS_CACHE = data
+            return data
     except Exception:
-        return {}
+        pass
+    if _redis_available():
+        remote = _redis_get("wa:users")
+        if isinstance(remote, dict) and remote:
+            _USERS_CACHE = remote
+            return remote
+    return {}
 
 
-def _save_users(users: Dict[str, Dict[str, str]]) -> None:
-    """Persist user configs to users.json."""
+def _save_users(users: Dict[str, Any]) -> None:
+    """Persist users to PostgreSQL, users.json, memory and Redis."""
+    global _USERS_CACHE
+    _USERS_CACHE = users
+    if _redis_available():
+        _redis_set("wa:users", users)
     try:
         with open(USERS_FILE, "w", encoding="utf-8") as f:
             json.dump(users, f, ensure_ascii=False, indent=2)
     except Exception as e:
         print("Failed to write users:", e)
+    _db_save_users(users)
 
 
 def _persist_user(users: Dict[str, Any], uid: str, user: Dict[str, Any]) -> None:
@@ -866,6 +1020,24 @@ def _session_payload(uid: str, user: Dict[str, Any], headers: Optional[Dict[str,
     }
 
 
+def _client_session(
+    payload: Optional[Dict[str, Any]] = None,
+    headers: Optional[Dict[str, str]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Read the client-supplied session from JSON body or X-User-Session header."""
+    supplied: Any = None
+    if isinstance(payload, dict):
+        supplied = payload.get("user") or payload.get("session")
+    if not isinstance(supplied, dict):
+        raw = _header(headers, "x-user-session")
+        if raw:
+            try:
+                supplied = json.loads(unquote(raw))
+            except Exception:
+                supplied = None
+    return supplied if isinstance(supplied, dict) else None
+
+
 def _auth_user(
     payload: Dict[str, Any],
     headers: Optional[Dict[str, str]] = None,
@@ -882,7 +1054,7 @@ def _auth_user(
     # Vercel has no writable persistent filesystem. When the on-disk account is
     # missing, accept the client-supplied session object from the wizard.
     if not user:
-        supplied = payload.get("user") or payload.get("session")
+        supplied = _client_session(payload, headers)
         if isinstance(supplied, dict) and str(supplied.get("uid") or "") == uid:
             key, user = uid, supplied
 
@@ -1635,7 +1807,7 @@ def verify_webhook_signature(raw_body: bytes, signature: str, secret: Optional[s
 CORS_HEADERS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-User-Id, X-Session-Token",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-User-Id, X-Session-Token, X-User-Session",
     "Cache-Control": "no-store",
 }
 
@@ -1666,6 +1838,9 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
     segment = path.split("/")[-1]
     if segment.endswith(".py"):
         segment = segment[:-3]
+    # Vercel files use underscores (send_template.py) while public routes use hyphens.
+    if not path.startswith("/api/auth/"):
+        segment = segment.replace("_", "-")
 
     if method == "OPTIONS":
         return 204, CORS_HEADERS, b""
@@ -1679,10 +1854,15 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
     is_auth_path = len(parts) >= 2 and parts[0] == "api" and parts[1] == "auth"
     auth_action_path = parts[2] if is_auth_path and len(parts) >= 3 else None
     uid_path = None
-    if segment == "webhook" and len(parts) >= 2:
-        candidate = parts[-2]
-        if re.match(r"^uid[a-z0-9]+$", candidate, re.IGNORECASE):
-            uid_path = candidate
+    if segment == "webhook":
+        if len(parts) >= 2 and parts[-2].lower() != "api":
+            candidate = parts[-2]
+            if re.match(r"^uid[a-z0-9]+$", candidate, re.IGNORECASE):
+                uid_path = candidate
+        if not uid_path:
+            query_uid = str((query.get("uid") or [""])[0]).strip()
+            if re.match(r"^uid[a-z0-9]+$", query_uid, re.IGNORECASE):
+                uid_path = query_uid
 
     if uid_path:
         activate_user_config(uid_path)
@@ -1692,6 +1872,10 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             header_token = _header(headers, "x-session-token")
             users = _load_users()
             key, user = _find_user(users, uid=header_uid)
+            if not user:
+                supplied = _client_session(headers=headers)
+                if supplied and str(supplied.get("uid") or "") == header_uid:
+                    key, user = header_uid, supplied
             if not user or not header_token or not hmac.compare_digest(
                 str(user.get("sessionToken", "")), header_token
             ):
@@ -1844,6 +2028,33 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 "replies": len(result["replies"]),
             })
         return respond(405, {"ok": False, "error": "method not allowed"})
+
+    # ---------------- top-level config (chat settings) ----------------
+    if segment == "config" and not is_auth_path:
+        if method != "POST":
+            return respond(405, {"ok": False, "error": "method not allowed"})
+        try:
+            payload = json.loads(body.decode("utf-8") or "{}")
+        except Exception:
+            return respond(400, {"ok": False, "error": "invalid json"})
+        users = _load_users()
+        uid_key, user = _auth_user(payload, headers, users)
+        if user:
+            cfg = user.setdefault("config", {})
+            for key in ("wagateUrl", "wagateToken", "webhookSecret", "verifyToken", "groqKey", "groqModel"):
+                if key in payload:
+                    cfg[key] = str(payload[key])
+            user["webhookUrl"] = _webhook_url(uid_key, headers)
+            _persist_user(users, uid_key, user)
+            activate_user_config(uid_key, user)
+            return respond(200, {"ok": True, "session": _session_payload(uid_key, user, headers)})
+        if _header(headers, "x-user-id"):
+            return respond(401, {"ok": False, "error": "invalid session"})
+        CONFIG_OVERRIDE.update({k: str(v) for k, v in payload.items() if k in (
+            "wagateUrl", "wagateToken", "webhookSecret", "verifyToken", "groqKey", "groqModel"
+        )})
+        _save_config(CONFIG_OVERRIDE)
+        return respond(200, {"ok": True})
 
     # ---------------- auth: register / login / setup wizard ----------------
     if is_auth_path:

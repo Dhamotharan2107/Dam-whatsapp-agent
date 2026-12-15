@@ -13,6 +13,7 @@
     try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; }
   }
   function saveSession(value) {
+    if (!value || typeof value !== 'object' || !value.uid || !value.token) return;
     session = value;
     try { localStorage.setItem(KEY, JSON.stringify(value)); } catch (e) {}
   }
@@ -33,7 +34,8 @@
       (hint ? '<span class="auth-hint">' + hint + '</span>' : '') + '</div>';
   }
 
-  // Add the current user's id/token to every API call made by the page.
+  // Add the current user's id/token (and a session backup for serverless cold
+  // starts where the server has no writable disk) to every API call.
   var nativeFetch = window.fetch.bind(window);
   window.fetch = function (input, init) {
     var url = typeof input === 'string' ? input : (input && input.url) || '';
@@ -42,6 +44,7 @@
       var headers = new Headers(options.headers || (input && input.headers) || {});
       headers.set('X-User-Id', session.uid);
       headers.set('X-Session-Token', session.token);
+      try { headers.set('X-User-Session', encodeURIComponent(JSON.stringify(session))); } catch (e) {}
       if (input && typeof input.clone === 'function') {
         input = new Request(input, { headers: headers });
       } else {
@@ -202,6 +205,11 @@
       authPost('login', { email: val('#authEmail'), password: val('#authPassword') })
         .then(function (data) {
           if (!data.ok) { error(data.error || 'Login failed'); setBusy(false); return; }
+          if (!data.session || !data.session.uid || !data.session.token) {
+            error('Login failed — server returned no session. Please try again.');
+            setBusy(false);
+            return;
+          }
           saveSession(data.session);
           // Always land on the dashboard after a successful login.
           if (location.pathname.indexOf('dashboard.html') !== -1) unlock();
@@ -221,6 +229,11 @@
         password: password, confirmPassword: val('#authConfirm')
       }).then(function (data) {
         if (!data.ok) { error(data.error || 'Registration failed'); setBusy(false); return; }
+        if (!data.session || !data.session.uid || !data.session.token) {
+          error('Registration failed — server returned no session. Please try again.');
+          setBusy(false);
+          return;
+        }
         saveSession(data.session);
         step = 'connect'; render();
       }).catch(function () { error('Cannot reach the server'); setBusy(false); });
@@ -239,11 +252,11 @@
       };
       authPost('wagate', wagate).then(function (data) {
         if (!data.ok) { error(data.error || 'Could not save WaGate details'); setBusy(false); return; }
-        saveSession(data.session);
+        if (data.session) saveSession(data.session);
         return authPost('groq', groq);
       }).then(function (data) {
         if (!data || !data.ok) { error((data && data.error) || 'Could not save Groq details'); setBusy(false); return; }
-        saveSession(data.session);
+        if (data.session) saveSession(data.session);
         setBusy(false);
         step = 'done'; render();
       }).catch(function () { error('Cannot reach the server'); setBusy(false); });
