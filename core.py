@@ -21,6 +21,8 @@ Design notes
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import math
 import os
@@ -28,7 +30,7 @@ import re
 import time
 from http.server import BaseHTTPRequestHandler
 from typing import Any, Dict, Iterable, List, Optional, Tuple
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import requests
 
@@ -40,9 +42,12 @@ GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 GROQ_MODEL = os.environ.get("GROQ_MODEL", "meta-llama/llama-3.1-8b-instant")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
-WAGATE_SEND_URL = os.environ.get("WAGATE_SEND_URL", "")
-WAGATE_TOKEN = os.environ.get("WAGATE_TOKEN", "")
-VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", "change-me")
+# WaGate (https://wagate.opendrap.website/docs)
+WA_API_URL = (os.environ.get("WA_API_URL") or "https://wagate.opendrap.website/v1").rstrip("/")
+WA_API_TOKEN = os.environ.get("WA_API_TOKEN") or os.environ.get("WAGATE_TOKEN", "")
+WA_DEVICE_ID = os.environ.get("WA_DEVICE_ID", "").strip()
+WA_WEBHOOK_SECRET = os.environ.get("WA_WEBHOOK_SECRET") or os.environ.get("WAGATE_WEBHOOK_SECRET", "")
+VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", "")
 OWNER_NUMBER = os.environ.get("OWNER_NUMBER", "")
 
 REDIS_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "").rstrip("/")
@@ -687,36 +692,100 @@ def reset_session(user: str) -> None:
 # --------------------------------------------------------------------------
 
 
+_WA_DEVICE_CACHE: Dict[str, Any] = {"device": "", "at": 0.0}
+_WA_OPTIONS: Dict[str, Tuple[float, List[str]]] = {}
+
+
+def _wa_headers() -> Dict[str, str]:
+    return {
+        "Authorization": f"Bearer {WA_API_TOKEN}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+
+
+def _wa_number(value: str) -> str:
+    """WaGate wants digits with country code (or a full JID)."""
+    value = (value or "").strip()
+    if value.startswith("whatsapp:"):
+        value = value[len("whatsapp:"):]
+    if "@" in value:
+        return value
+    digits = re.sub(r"\D", "", value)
+    return digits or value
+
+
+def _wa_device() -> str:
+    """Use WA_DEVICE_ID, otherwise pick the first connected device from the org."""
+    if WA_DEVICE_ID:
+        return WA_DEVICE_ID
+    now = time.time()
+    if _WA_DEVICE_CACHE["device"] and now - _WA_DEVICE_CACHE["at"] < 300:
+        return str(_WA_DEVICE_CACHE["device"])
+    if not WA_API_TOKEN:
+        return ""
+    try:
+        r = requests.get(f"{WA_API_URL}/devices", headers=_wa_headers(), timeout=10)
+        r.raise_for_status()
+        devices = r.json().get("devices") or []
+        connected = [d for d in devices if str(d.get("status", "")).lower() == "connected"]
+        if connected or devices:
+            device = (connected or devices)[0].get("id") or (connected or devices)[0].get("name") or ""
+            _WA_DEVICE_CACHE.update({"device": device, "at": now})
+            return str(device)
+        print("WAGATE: no devices found; create/pair one in the dashboard")
+    except Exception as exc:  # pragma: no cover - network dependent
+        print("WAGATE device lookup failed:", exc)
+    return ""
+
+
 def _wagate_post(payload: Dict[str, Any]) -> None:
-    if not WAGATE_SEND_URL or not WAGATE_TOKEN:
+    """POST to /v1/devices/{device}/messages — the WaGate send endpoint."""
+    device = _wa_device()
+    if not device or not WA_API_TOKEN:
         print("WAGATE config missing, skipping send")
         return
+    url = f"{WA_API_URL}/devices/{quote(str(device), safe='')}/messages"
     try:
-        r = requests.post(
-            WAGATE_SEND_URL,
-            json=payload,
-            headers={"Authorization": f"Bearer {WAGATE_TOKEN}", "Content-Type": "application/json"},
-            timeout=15,
-        )
+        r = requests.post(url, json=payload, headers=_wa_headers(), timeout=15)
         r.raise_for_status()
     except Exception as exc:  # pragma: no cover - network dependent
-        print("send error:", exc)
+        print("WAGATE send error:", exc)
 
 
 def send_text(to: str, body: str) -> None:
-    _wagate_post({"to": to, "type": "text", "text": {"body": body}})
+    _wagate_post({"to": _wa_number(to), "text": body})
 
 
 def send_buttons(to: str, body: str, buttons: List[Dict[str, str]]) -> None:
-    _wagate_post({
-        "to": to,
-        "type": "interactive",
-        "interactive": {
-            "type": "button",
-            "body": {"text": body},
-            "action": {"buttons": buttons[:3]},
-        },
-    })
+    """WaGate sends native quick replies through templates; plain text options always work."""
+    labels = [str(button.get("title") or "").strip() for button in buttons[:3]]
+    ids = [str(button.get("id") or "").strip() for button in buttons[:3]]
+    lines = [f"{index}. {label}" for index, label in enumerate(labels, 1) if label]
+    if not lines:
+        send_text(to, body)
+        return
+    _WA_OPTIONS[to] = (time.time() + 900, ids)
+    send_text(to, f"{body}\n\n" + "\n".join(lines) + "\n\nReply with the number.")
+
+
+def button_from_text(to: str, text: str) -> Optional[str]:
+    """Map a numeric WhatsApp reply ("1", "2", ...) back to the last quick-reply id."""
+    cleaned = (text or "").strip()
+    if not cleaned.isdigit():
+        return None
+    stored = _WA_OPTIONS.get(to)
+    if not stored:
+        return None
+    expires, ids = stored
+    if time.time() > expires:
+        _WA_OPTIONS.pop(to, None)
+        return None
+    index = int(cleaned) - 1
+    if 0 <= index < len(ids):
+        _WA_OPTIONS.pop(to, None)
+        return ids[index] or None
+    return None
 
 
 def deliver(to: str, replies: List[Dict[str, Any]]) -> None:
@@ -1094,6 +1163,12 @@ def build_reply(user: str, text: str = "", button_id: Optional[str] = None) -> D
 
 
 def parse_incoming(data: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], str, Optional[str]]:
+    """Accept both WaGate's flat events and Meta Cloud API-shaped payloads."""
+    event = str(data.get("event") or "").lower()
+    if event and event not in ("message.received", "message"):
+        return None, None, "", None
+
+    # Meta Cloud API shape: entry[0].changes[0].value.messages[0]
     try:
         msg = data["entry"][0]["changes"][0]["value"]["messages"][0]
         mtype = msg["type"]
@@ -1103,17 +1178,47 @@ def parse_incoming(data: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], 
         elif mtype == "interactive":
             it = msg["interactive"]
             btn = (it.get("button_reply") or it.get("list_reply") or {}).get("id")
+            text = (it.get("button_reply") or it.get("list_reply") or {}).get("title", "")
         elif mtype == "button":
             btn = msg["button"].get("payload") or msg["button"].get("text")
+            text = msg["button"].get("text", "")
         return msg.get("from"), msg.get("id"), text, btn
     except (KeyError, IndexError, TypeError):
         pass
-    return (
-        data.get("from") or data.get("sender"),
-        data.get("id") or data.get("message_id"),
-        data.get("text") or data.get("message") or "",
-        data.get("button_id") or data.get("payload"),
-    )
+
+    # WaGate shape: {event, from, message, message_id} (optionally wrapped in data/payload)
+    source: Dict[str, Any] = data
+    for key in ("data", "payload"):
+        nested = source.get(key)
+        if isinstance(nested, dict):
+            source = nested
+            break
+
+    sender = source.get("from") or source.get("sender") or source.get("number") or source.get("phone")
+    message_id = source.get("message_id") or source.get("id") or data.get("message_id")
+    button = source.get("button_id") or source.get("button") or source.get("payload")
+    text: Any = ""
+
+    raw_message = source.get("message")
+    if isinstance(raw_message, str):
+        text = raw_message
+    elif isinstance(raw_message, dict):
+        text = raw_message.get("text") or raw_message.get("body") or ""
+        button = button or raw_message.get("button_id") or raw_message.get("payload")
+        interactive = raw_message.get("interactive")
+        if isinstance(interactive, dict):
+            reply = interactive.get("button_reply") or interactive.get("list_reply") or {}
+            button = button or reply.get("id")
+            text = text or reply.get("title", "")
+    if not text:
+        text = source.get("text") or source.get("body") or ""
+    if isinstance(text, dict):
+        text = text.get("body") or text.get("text") or ""
+    if not button and isinstance(source.get("interactive"), dict):
+        reply = source["interactive"].get("button_reply") or source["interactive"].get("list_reply") or {}
+        button = reply.get("id")
+        text = text or reply.get("title", "")
+    return sender, message_id, str(text or ""), button
 
 
 _SEEN: Dict[str, float] = {}
@@ -1130,6 +1235,25 @@ def _seen(msg_id: Optional[str]) -> bool:
         return True
     _SEEN[msg_id] = now
     return False
+
+
+def _header(headers: Optional[Dict[str, str]], name: str) -> str:
+    wanted = name.lower()
+    for key, value in (headers or {}).items():
+        if str(key).lower() == wanted:
+            return str(value)
+    return ""
+
+
+def verify_webhook_signature(raw_body: bytes, signature: str, secret: Optional[str] = None) -> bool:
+    """HMAC-SHA256 of the raw body, compared in constant time (WaGate X-Signature)."""
+    secret = WA_WEBHOOK_SECRET if secret is None else secret
+    if not secret:
+        return True
+    if not signature:
+        return False
+    mac = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(mac, signature.strip())
 
 
 # --------------------------------------------------------------------------
@@ -1155,7 +1279,7 @@ def _agent_list_payload() -> Dict[str, Any]:
         "storage": "redis" if _redis_available() else "memory",
         "config": {
             "groq": bool(GROQ_API_KEY),
-            "wagate": bool(WAGATE_SEND_URL and WAGATE_TOKEN),
+            "wagate": bool(WA_API_TOKEN),
         },
     }
 
@@ -1184,7 +1308,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             "active": active_agent()["id"],
             "agents": [a["id"] for a in all_agents()],
             "groq": bool(GROQ_API_KEY),
-            "wagate": bool(WAGATE_SEND_URL and WAGATE_TOKEN),
+            "wagate": bool(WA_API_TOKEN),
             "storage": "redis" if _redis_available() else "memory",
         })
 
@@ -1247,19 +1371,27 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
         if method == "GET":
             token = (query.get("hub.verify_token") or [""])[0]
             challenge = (query.get("hub.challenge") or [""])[0]
-            if token == VERIFY_TOKEN:
+            expected = WA_WEBHOOK_SECRET or VERIFY_TOKEN
+            if expected and token == expected:
                 return 200, {**CORS_HEADERS, "Content-Type": "text/plain"}, challenge.encode()
             return 403, {**CORS_HEADERS, "Content-Type": "text/plain"}, b"forbidden"
         if method == "POST":
+            signature = _header(headers, "x-signature")
+            if not verify_webhook_signature(body, signature):
+                return respond(401, {"ok": False, "error": "invalid signature"})
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
             except Exception:
-                data = {}
-            sender, msg_id, text, button = parse_incoming(data if isinstance(data, dict) else {})
+                return respond(400, {"ok": False, "error": "invalid json"})
+            if not isinstance(data, dict):
+                return respond(400, {"ok": False, "error": "invalid payload"})
+            sender, msg_id, text, button = parse_incoming(data)
             if not sender or (not text and not button):
                 return respond(200, {"ok": True, "ignored": True})
             if _seen(msg_id):
                 return respond(200, {"ok": True, "duplicate": True})
+            if not button:
+                button = button_from_text(sender, text)
             if (text or "").strip().lower() in STOP_WORDS:
                 send_text(sender, "You've been unsubscribed. Reply START anytime to reconnect.")
                 return respond(200, {"ok": True})

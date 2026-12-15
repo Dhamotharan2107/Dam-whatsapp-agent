@@ -10,7 +10,7 @@ A small, deployable project that combines:
 WhatsApp ──▶ WAGATE ──▶ /api/webhook ──┐
                                        ├─▶ active agent ─▶ RAG (profile / clinic) ─▶ Groq
 Browser chat ─────────▶ /api/chat ─────┘                          │
-                                                                  └─▶ WAGATE send (text + buttons)
+                                                                  └─▶ WAGATE send (text + numbered options)
 Builder ──────────────▶ /api/agent  (which agent is live)
 ```
 
@@ -169,8 +169,20 @@ Response:
 
 ### `GET/POST /api/webhook`
 
-- `GET` verifies `hub.verify_token` against `VERIFY_TOKEN`.
-- `POST` accepts Cloud API-shaped payloads (or the simplified `{from, text, button_id}`) and replies through WAGATE. Duplicate message ids are ignored.
+- `GET` is the legacy Meta-style verification endpoint (`hub.verify_token` vs `WA_WEBHOOK_SECRET`). WaGate does not need it.
+- `POST` accepts WaGate events (`{"event":"message.received","from":"919...","message":"hi"}`) plus Meta Cloud API shapes. Duplicate message ids are ignored.
+- When `WA_WEBHOOK_SECRET` is set, every POST must carry a valid `X-Signature` HMAC-SHA256 of the raw body, otherwise the API returns `401`.
+
+Connect WaGate after deploying:
+
+```bash
+curl -X PUT https://wagate.opendrap.website/v1/webhook \
+  -H "Authorization: Bearer $WA_API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://your-app.vercel.app/api/webhook"}'
+```
+
+WaGate sends native quick replies only through templates. This project keeps things dependency-free: buttons are delivered as numbered text options (`1. Book appointment`), and a numeric reply is mapped back to the original button id.
 
 ### `GET /api`
 
@@ -184,8 +196,11 @@ Health, active agent, agent ids, and which integrations are configured.
 | --- | --- | --- |
 | `GROQ_API_KEY` | no | Enables LLM replies. Without it, answers come from the KB. |
 | `GROQ_MODEL` | no | Default `meta-llama/llama-3.1-8b-instant`. |
-| `WAGATE_SEND_URL` / `WAGATE_TOKEN` | for WhatsApp | Outbound message endpoint + bearer token. |
-| `VERIFY_TOKEN` | yes for webhook | Must match the WAGATE dashboard. |
+| `WA_API_URL` | no | WaGate API base. Default `https://wagate.opendrap.website/v1`. |
+| `WA_API_TOKEN` | for WhatsApp | Organization token from WaGate → API keys. |
+| `WA_DEVICE_ID` | no | Device ID or name. Blank = first connected device. |
+| `WA_WEBHOOK_SECRET` | yes for webhook | Secret for `X-Signature` HMAC verification. |
+| `VERIFY_TOKEN` | no | Legacy Meta-style `hub.verify_token` value. |
 | `OWNER_NUMBER` | no | Receives booking requests and handoffs. |
 | `DEFAULT_AGENT` | no | Agent live on a cold boot. Default `clinic`. |
 | `UPSTASH_REDIS_REST_URL` / `_TOKEN` | no | Shares the active agent + custom agents across serverless instances. |

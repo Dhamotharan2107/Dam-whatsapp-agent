@@ -98,7 +98,7 @@ def main() -> None:
     print(f"  Chat    : http://localhost:{port}/chat-ui.html")
     print(f"  Active  : {active['icon']} {active['name']}")
     print(f"  Groq    : {'configured' if core.GROQ_API_KEY else 'not configured (KB fallback)'}")
-    print(f"  WAGATE  : {'configured' if core.WAGATE_SEND_URL else 'not configured (API only)'}")
+    print(f"  WAGATE  : {'configured' if core.WA_API_TOKEN else 'not configured (API only)'}")
     print(f"  Storage : {'redis' if core._redis_available() else 'in-memory'}")
     print("=" * 62)
     try:
