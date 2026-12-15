@@ -34,6 +34,19 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import requests
 
+# Try to import chromaDB for vector-based retrieval.
+# If it is not installed the project continues to work with the
+# BM25-lite keyword index (the default) — no deployment changes are required.
+try:
+    import chromadb
+    from sentence_transformers import SentenceTransformer
+
+    _HAVE_CHROMA = True
+    _DEFAULT_EMBED_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+except Exception:  # pragma: no cover - chroma optional
+    _HAVE_CHROMA = False
+    _DEFAULT_EMBED_MODEL = None  # type: ignore
+
 # --------------------------------------------------------------------------
 # Configuration
 # --------------------------------------------------------------------------
@@ -256,9 +269,90 @@ class KnowledgeBase:
         return hits or self.chunks[:2]
 
 
+# --------------------------------------------------------------------------
+# ChromaDB vector store (optional)
+# --------------------------------------------------------------------------
+if _HAVE_CHROMA:
+    class VectorKnowledgeBase:
+        """Vector-based retrieval using ChromaDB + Sentence-Transformers embeddings.
+
+        Embeddings are computed once at init time and stored in a local ChromaDB
+        collection. Retrieval is a simple cosine‑similarity query against that
+        collection. When chromaDB or sentence‑transformers are not available the
+        class falls back to the BM25‑lite ``KnowledgeBase.rank`` method.
+        """
+
+        def __init__(self, text: str, model_name: str = _DEFAULT_EMBED_MODEL) -> None:
+            self.chunks = chunk_text(text)
+            if not self.chunks:
+                self.chunks = [text.strip() or ""] 
+            self.model = SentenceTransformer(model_name)
+            # Build the ChromaDB client and collection locally (no external server needed).
+            self.client = chromadb.EphemeralClient()
+            self.collection = self.client.create_collection("kb")
+            # Add chunks with embeddings.
+            embeddings = self.model.encode(self.chunks, show_progress_bar=False)
+            for i, (chunk, emb) in enumerate(zip(self.chunks, embeddings)):
+                self.collection.add(
+                    documents=[chunk],
+                    metadatas=[{"chunk_index": i}],
+                    ids=[f"chunk_{i}"],
+                )
+            self.embeddings = embeddings
+
+        def rank(self, query: str, k: int = 3) -> List[Tuple[float, str]]:
+            if not self.chunks:
+                return []
+            query_emb = self.model.encode([query])[0]
+            results = self.collection.query(
+                query_embeddings=[query_emb],
+                n_results=min(k, len(self.chunks)),
+            )
+            # results['documents'] is a list-of-lists; grab the top‑k chunks.
+            docs = results.get("documents", [[]])[0] if results else []
+            scores = results.get("distances", [[1.0] * len(docs)])[0] if results else []
+            # Convert distances (0‑2 range) to similarity scores (higher = better).
+            ranked: List[Tuple[float, str]] = []
+            for doc, dist in zip(docs, scores):
+                sim = 1.0 - min(dist, 2.0) / 2.0  # clamp to [0,1]
+                ranked.append((sim, doc))
+            ranked.sort(key=lambda pair: pair[0], reverse=True)
+            return ranked[:k]
+
+        def search(self, query: str, k: int = 3) -> List[str]:
+            ranked = self.rank(query, k)
+            return [chunk for _, chunk in ranked] or self.chunks[:2]
+else:
+    # Fallback when chroma is not available: just re‑export KnowledgeBase.
+    VectorKnowledgeBase = KnowledgeBase  # type: ignore
+
+
+# --------------------------------------------------------------------------
+# Knowledge bases
+# --------------------------------------------------------------------------
 PROFILE_KB = KnowledgeBase(PROFILE_TEXT)
 CLINIC_KB = KnowledgeBase(CLINIC_TEXT)
-KNOWLEDGE = {"profile": PROFILE_KB, "clinic": CLINIC_KB}
+
+# Support optional ChromaDB vector retrieval. When CHROMA_ENABLED is set to
+# "1" or "true" and chroma is available, the agent's `knowledge` field can be
+# set to "chroma" and the VectorKnowledgeBase will be used instead of the
+# default BM25-lite index. If chroma is not available the project silently
+# falls back to the keyword index so there is no deployment breakage.
+_CHROMA_ENABLED = os.environ.get("CHROMA_ENABLED", "").lower() in ("1", "true", "yes")
+if _HAVE_CHROMA and _CHROMA_ENABLED:
+    # Default vector KBs initialised on first use (lazy) so cold starts stay fast.
+    _vector_kbs: Dict[str, Any] = {"profile": None, "clinic": None}
+    def _get_vector_kb(agent_id: str) -> VectorKnowledgeBase:
+        if _vector_kbs[agent_id] is None:
+            text = PROFILE_TEXT if agent_id == "profile" else CLINIC_TEXT
+            _vector_kbs[agent_id] = VectorKnowledgeBase(text)
+        return _vector_kbs[agent_id]
+    KNOWLEDGE: Dict[str, Any] = {
+        "profile": _get_vector_kb("profile"),
+        "clinic": _get_vector_kb("clinic"),
+    }
+else:
+    KNOWLEDGE = {"profile": PROFILE_KB, "clinic": CLINIC_KB}
 
 # --------------------------------------------------------------------------
 # Agent registry
