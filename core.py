@@ -74,6 +74,14 @@ except Exception:  # pragma: no cover - chroma optional
     _HAVE_CHROMA = False
     _DEFAULT_EMBED_MODEL = None  # type: ignore
 
+try:  # PDF text extraction for uploaded knowledge documents (optional).
+    import pypdf
+
+    _HAVE_PYPDF = True
+except Exception:  # pragma: no cover - optional on minimal installs
+    pypdf = None  # type: ignore
+    _HAVE_PYPDF = False
+
 # --------------------------------------------------------------------------
 # Configuration
 # --------------------------------------------------------------------------
@@ -630,7 +638,7 @@ AGENTS: Dict[str, Dict[str, Any]] = {a["id"]: a for a in DEFAULT_AGENTS}
 # Optional shared state (Upstash Redis REST) + in-memory fallback
 # --------------------------------------------------------------------------
 
-_STATE: Dict[str, Any] = {"active": DEFAULT_AGENT, "custom": {}}
+_STATE: Dict[str, Any] = {"active": DEFAULT_AGENT, "custom": {}, "knowledge_overrides": {}}
 _STATE_LOADED_AT = 0.0
 _SESSIONS: Dict[str, Dict[str, Any]] = {}
 
@@ -639,63 +647,267 @@ def _redis_available() -> bool:
     return bool(REDIS_URL and REDIS_TOKEN)
 
 
-def _store_knowledge_text(text: str, kb_name: str = "custom") -> Dict[str, Any]:
-    """Chunk, embed, and store text in a ChromaDB collection.
+# --------------------------------------------------------------------------
+# Uploaded knowledge documents (durable vector + keyword store)
+# --------------------------------------------------------------------------
 
-    Returns a dict with the collection name, chunk count, and status.
-    The resulting KB can be assigned to an agent's ``knowledge`` field as
-    ``"chroma"`` to enable RAG against this document.
-    """
+_KNOWLEDGE_CACHE: Dict[str, Dict[str, Any]] = {}
+_KNOWLEDGE_FILE = os.path.join(DATA_DIR, "knowledge.json")
+_KNOWLEDGE_VECTOR_DIM = 128
+
+
+def _db_load_state(key: str) -> Optional[Any]:
+    """Read a JSON value from the shared ``dam_state`` table."""
+    conn = _db_connect()
+    if conn is None:
+        return None
     try:
-        from sentence_transformers import SentenceTransformer
+        with conn.cursor() as cur:
+            cur.execute("SELECT value FROM dam_state WHERE key = %s", (key,))
+            row = cur.fetchone()
+        if not row:
+            return None
+        value = row[0]
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except Exception:
+                return None
+        return value
     except Exception as exc:
-        print("sentence-transformers not available:", exc)
-        return {"ok": False, "error": "sentence-transformers not installed"}
+        print("Postgres load state error:", str(exc)[:180])
+        return None
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
 
+
+def _db_save_state(key: str, value: Any) -> bool:
+    """Persist a JSON value in ``dam_state`` (upsert)."""
+    conn = _db_connect()
+    if conn is None:
+        return False
     try:
-        import chromadb
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO dam_state (key, value, updated_at)
+                VALUES (%s, %s, NOW())
+                ON CONFLICT (key) DO UPDATE SET
+                    value = EXCLUDED.value,
+                    updated_at = NOW()
+                """,
+                (key, Json(value)),
+            )
+        conn.commit()
+        return True
     except Exception as exc:
-        print("chromadb not available:", exc)
-        return {"ok": False, "error": "chromadb not installed"}
+        conn.rollback()
+        print("Postgres save state error:", str(exc)[:180])
+        return False
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
 
-    # Chunk the text (simple sentence‑based split ~500 chars)
-    import re
-    chunks: List[str] = []
-    if text and text.strip():
-        sentences = [s.strip() for s in re.split(r"[.!?]+", text) if s.strip()]
-        current = ""
-        for s in sentences:
-            if current and len(current) + len(s) > 500:
-                chunks.append(current.strip())
-                current = s
-            else:
-                current = current + " " + s if current else s
-        if current.strip():
-            chunks.append(current.strip())
+
+def _hash_embed(text: str, dim: int = _KNOWLEDGE_VECTOR_DIM) -> List[float]:
+    """Small deterministic local embedding (no heavyweight model download)."""
+    vec = [0.0] * dim
+    for token in tokenize(text):
+        digest = hashlib.sha256(token.encode("utf-8")).digest()
+        idx = int.from_bytes(digest[:4], "big") % dim
+        sign = 1.0 if digest[4] & 1 else -1.0
+        vec[idx] += sign
+    norm = math.sqrt(sum(v * v for v in vec))
+    if norm:
+        vec = [round(v / norm, 6) for v in vec]
+    return vec
+
+
+def _normalise_knowledge_store(store: Any) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    if not isinstance(store, dict):
+        return out
+    for name, entry in store.items():
+        if not isinstance(entry, dict):
+            continue
+        chunks = [str(c).strip() for c in (entry.get("chunks") or []) if str(c).strip()]
+        if not chunks:
+            continue
+        kb = _slug(str(entry.get("kbName") or name), "custom")[:48] or "custom"
+        embeddings = entry.get("embeddings")
+        if not isinstance(embeddings, list) or len(embeddings) != len(chunks):
+            embeddings = [_hash_embed(c) for c in chunks]
+        out[kb] = {
+            "kbName": kb,
+            "source": str(entry.get("source") or kb),
+            "chunks": chunks,
+            "embeddings": embeddings,
+            "createdAt": entry.get("createdAt") or int(time.time()),
+            "embeddingModel": str(entry.get("embeddingModel") or "hash-128"),
+        }
+    return out
+
+
+def _load_knowledge_store(scope: str) -> Dict[str, Any]:
+    cached = _KNOWLEDGE_CACHE.get(scope)
+    if cached is not None:
+        return cached
+    raw = _db_load_state(f"knowledge:{scope}")
+    if not isinstance(raw, dict):
+        raw = _redis_get(f"wa:knowledge:{scope}")
+    if not isinstance(raw, dict):
+        try:
+            with open(_KNOWLEDGE_FILE, encoding="utf-8") as handle:
+                disk = json.load(handle)
+            if isinstance(disk, dict):
+                raw = disk.get(scope)
+        except Exception:
+            raw = None
+    store = _normalise_knowledge_store(raw or {})
+    _KNOWLEDGE_CACHE[scope] = store
+    return store
+
+
+def _save_knowledge_store(scope: str, store: Dict[str, Any]) -> Dict[str, Any]:
+    normalised = _normalise_knowledge_store(store)
+    _KNOWLEDGE_CACHE[scope] = normalised
+    _db_save_state(f"knowledge:{scope}", normalised)
+    _redis_set(f"wa:knowledge:{scope}", normalised)
+    try:
+        disk: Dict[str, Any] = {}
+        if os.path.exists(_KNOWLEDGE_FILE):
+            with open(_KNOWLEDGE_FILE, encoding="utf-8") as handle:
+                loaded = json.load(handle)
+            if isinstance(loaded, dict):
+                disk = loaded
+        disk[scope] = normalised
+        with open(_KNOWLEDGE_FILE, "w", encoding="utf-8") as handle:
+            json.dump(disk, handle, ensure_ascii=False, indent=2)
+    except Exception as exc:
+        print("Could not write knowledge file:", exc)
+    return normalised
+
+
+def _store_knowledge_text(
+    text: str,
+    kb_name: str = "custom",
+    source: Optional[str] = None,
+    scope: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Chunk, embed and durably store a document so an agent can RAG over it."""
+    scope = scope or CONFIG_OVERRIDE.get("uid") or "global"
+    kb = _slug(kb_name, "custom")[:48] or "custom"
+    if kb in ("profile", "clinic"):
+        return {
+            "ok": False,
+            "error": f"'{kb}' is a built-in knowledge base name — choose a new name.",
+        }
+    chunks = [c.strip() for c in chunk_text(text, max_chars=520) if c.strip()]
     if not chunks:
-        chunks = [text.strip() or ""] 
-
-    # Create an ephemeral ChromaDB client and collection
-    client = chromadb.EphemeralClient()
-    col_name = f"kb_{kb_name}_{secrets.token_hex(3)}"
-    collection = client.create_collection(col_name)
-
-    # Embed chunks and add to collection
-    model = SentenceTransformer("all-MiniLM-L6-v2")
-    embeddings = model.encode(chunks, show_progress_bar=False)
-    for i, (chunk, emb) in enumerate(zip(chunks, embeddings)):
-        collection.add(
-            documents=[chunk],
-            metadatas=[{"chunk_index": i, "kb_name": kb_name}],
-            ids=[f"chunk_{i}"],
-        )
-
+        return {"ok": False, "error": "No readable text found in the document."}
+    chunks = chunks[:600]
+    embeddings = [_hash_embed(chunk) for chunk in chunks]
+    store = _load_knowledge_store(scope)
+    store[kb] = {
+        "kbName": kb,
+        "source": str(source or kb)[:120],
+        "chunks": chunks,
+        "embeddings": embeddings,
+        "createdAt": int(time.time()),
+        "embeddingModel": "hash-128",
+    }
+    _save_knowledge_store(scope, store)
     return {
         "ok": True,
-        "collection_name": col_name,
+        "kbName": kb,
+        "collection_name": f"kb_{kb}",
         "chunk_count": len(chunks),
-        "embedding_model": "all-MiniLM-L6-v2",
+        "embedding_model": "hash-128",
+        "source": str(source or kb)[:120],
     }
+
+
+def _list_knowledge_documents(scope: Optional[str] = None) -> List[Dict[str, Any]]:
+    scope = scope or CONFIG_OVERRIDE.get("uid") or "global"
+    store = _load_knowledge_store(scope)
+    docs = []
+    for entry in store.values():
+        docs.append({
+            "kbName": entry["kbName"],
+            "source": entry.get("source") or entry["kbName"],
+            "chunkCount": len(entry.get("chunks") or []),
+            "createdAt": entry.get("createdAt") or 0,
+            "embeddingModel": entry.get("embeddingModel") or "hash-128",
+        })
+    docs.sort(key=lambda item: item.get("createdAt") or 0, reverse=True)
+    return docs
+
+
+def _extract_document_text(filename: str, data: bytes, mime: str = "") -> Tuple[Optional[str], Optional[str]]:
+    """Extract plain text from PDF / Markdown / TXT uploads."""
+    ext = os.path.splitext(filename or "")[1].lower()
+    mime = (mime or "").lower()
+    if ext == ".pdf" or "pdf" in mime:
+        if not _HAVE_PYPDF:
+            return None, "PDF parsing is not available on this server."
+        try:
+            from io import BytesIO
+
+            reader = pypdf.PdfReader(BytesIO(data))
+            pages = [(page.extract_text() or "") for page in reader.pages]
+            text = "\n".join(pages).strip()
+            return (text, None) if text else (None, "No selectable text found in the PDF.")
+        except Exception as exc:
+            return None, f"Could not read PDF: {str(exc)[:120]}"
+    if ext in (".md", ".markdown", ".txt") or mime.startswith("text/") or not ext:
+        return data.decode("utf-8", errors="ignore").strip(), None
+    return None, "Unsupported file type. Upload a PDF, MD or TXT file."
+
+
+class _DocumentKnowledgeBase:
+    """Vector (cosine) + keyword ranking over an uploaded document's chunks."""
+
+    def __init__(self, chunks: List[str], embeddings: List[List[float]]) -> None:
+        self.chunks = chunks
+        self.embeddings = embeddings
+        self.keyword_kb = KnowledgeBase("\n".join(chunks))
+
+    def rank(self, query: str, k: int = 3) -> List[Tuple[float, str]]:
+        qvec = _hash_embed(query)
+        kw_pairs = self.keyword_kb.rank(query, k=max(len(self.chunks), 1))
+        kw_scores: Dict[str, float] = {}
+        for score, chunk in kw_pairs:
+            if score > kw_scores.get(chunk, 0.0):
+                kw_scores[chunk] = score
+        scored: List[Tuple[float, str]] = []
+        for idx, chunk in enumerate(self.chunks):
+            emb = self.embeddings[idx] if idx < len(self.embeddings) else []
+            cosine = 0.0
+            if len(emb) == len(qvec):
+                cosine = sum(a * b for a, b in zip(qvec, emb))
+            score = kw_scores.get(chunk, 0.0) + max(0.0, cosine) * 3.0
+            scored.append((score, chunk))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return scored[:k]
+
+
+def _document_knowledge(scope: str, kb_name: str) -> Optional[_DocumentKnowledgeBase]:
+    kb = _slug(kb_name, "")[:48]
+    if not kb:
+        return None
+    entry = _load_knowledge_store(scope).get(kb)
+    if not entry:
+        return None
+    chunks = entry.get("chunks") or []
+    embeddings = entry.get("embeddings") or []
+    if len(embeddings) != len(chunks):
+        embeddings = [_hash_embed(chunk) for chunk in chunks]
+    return _DocumentKnowledgeBase(chunks, embeddings)
 
 
 def _redis_get(key: str) -> Optional[Any]:
@@ -745,6 +957,11 @@ def _refresh_state(force: bool = False) -> None:
         custom = remote.get("custom") or {}
         if isinstance(custom, dict):
             _STATE["custom"] = {str(k): v for k, v in custom.items() if isinstance(v, dict)}
+        overrides = remote.get("knowledge_overrides") or {}
+        if isinstance(overrides, dict):
+            _STATE["knowledge_overrides"] = {
+                str(k): str(v) for k, v in overrides.items() if str(v).strip()
+            }
         active = str(remote.get("active") or "").strip().lower()
         if active:
             _STATE["active"] = active
@@ -752,7 +969,33 @@ def _refresh_state(force: bool = False) -> None:
 
 
 def _persist_state() -> None:
-    _redis_set("wa:state", {"active": _STATE["active"], "custom": _STATE["custom"]})
+    _redis_set("wa:state", {
+        "active": _STATE["active"],
+        "custom": _STATE["custom"],
+        "knowledge_overrides": _STATE.get("knowledge_overrides") or {},
+    })
+
+
+def _set_knowledge_overrides(raw: Any) -> None:
+    if not isinstance(raw, dict):
+        return
+    overrides: Dict[str, str] = {}
+    for aid, kb in raw.items():
+        key = str(aid or "").strip().lower()[:48]
+        value = str(kb or "").strip().lower()
+        if not key or not value:
+            continue
+        overrides[key] = value if value in ("profile", "clinic") else (_slug(value, "profile")[:48] or "profile")
+    _STATE["knowledge_overrides"] = overrides
+    _persist_state()
+
+
+def _effective_knowledge(agent: Dict[str, Any]) -> str:
+    overrides = _STATE.get("knowledge_overrides") or {}
+    override = overrides.get(str(agent.get("id") or ""))
+    if override:
+        return str(override)
+    return str(agent.get("knowledge") or "profile")
 
 
 def _rebuild_registry() -> None:
@@ -1207,6 +1450,7 @@ def public_agent(agent: Dict[str, Any]) -> Dict[str, Any]:
         "description": agent.get("description", ""),
         "quickReplies": agent.get("quick_replies", []),
         "keywords": agent.get("keywords", []),
+        "knowledge": _effective_knowledge(agent),
     }
 
 
@@ -1237,6 +1481,13 @@ def register_custom_agents(items: Iterable[Dict[str, Any]]) -> List[str]:
                 {"id": f"X_{aid.upper().replace('-', '_')}_1", "title": "Talk to a human"},
             ]
         keywords = [str(k).strip().lower() for k in (raw.get("keywords") or []) if str(k).strip()][:20]
+        knowledge = str(raw.get("knowledge") or "").strip().lower()
+        if knowledge in ("", "profile"):
+            knowledge = "profile"
+        elif knowledge == "clinic":
+            knowledge = "clinic"
+        else:
+            knowledge = _slug(knowledge, "profile")[:48] or "profile"
         custom[aid] = {
             "id": aid,
             "name": name,
@@ -1251,7 +1502,7 @@ def register_custom_agents(items: Iterable[Dict[str, Any]]) -> List[str]:
                 f"You are the {name} for Dhamotharan N. Be concise, helpful and friendly. "
                 "Use ONLY the CONTEXT. If you cannot answer, reply with exactly: HANDOFF"
             )),
-            "knowledge": "clinic" if raw.get("knowledge") == "clinic" else "profile",
+            "knowledge": knowledge,
             "custom": True,
         }
         created.append(aid)
@@ -1264,6 +1515,7 @@ def register_custom_agents(items: Iterable[Dict[str, Any]]) -> List[str]:
 def reset_state() -> None:
     _STATE["active"] = DEFAULT_AGENT
     _STATE["custom"] = {}
+    _STATE["knowledge_overrides"] = {}
     _persist_state()
     _rebuild_registry()
 
@@ -1524,12 +1776,28 @@ def _booking_reply(sess: Dict[str, Any], text: str, agent: Dict[str, Any]) -> Li
 # --------------------------------------------------------------------------
 
 
+def _agent_knowledge_kb(agent: Dict[str, Any]) -> Tuple[Any, bool]:
+    """Resolve the KB for an agent. Returns (kb, is_uploaded_document)."""
+    knowledge = _effective_knowledge(agent).strip().lower()
+    if knowledge in ("", "profile"):
+        return KNOWLEDGE.get("profile", PROFILE_KB), False
+    if knowledge == "clinic":
+        return KNOWLEDGE.get("clinic", CLINIC_KB), False
+    scope = CONFIG_OVERRIDE.get("uid") or "global"
+    doc_kb = _document_knowledge(scope, knowledge)
+    if doc_kb is not None:
+        return doc_kb, True
+    if agent.get("id") == "clinic":
+        return KNOWLEDGE.get("clinic", CLINIC_KB), False
+    return KNOWLEDGE.get("profile", PROFILE_KB), False
+
+
 def _kb_answer(agent: Dict[str, Any], question: str) -> Optional[str]:
-    if agent.get("custom"):
-        # Custom agents only carry a description — never answer from an unrelated KB chunk.
+    kb, is_doc = _agent_knowledge_kb(agent)
+    if agent.get("custom") and not is_doc:
+        # Custom agents without an uploaded document only carry a description.
         description = agent.get("description") or "I'm here to help with this inbox."
         return f"{description}\n\nTell me a bit more and I'll take it from there."
-    kb = KNOWLEDGE.get(agent.get("knowledge", "profile"), PROFILE_KB)
     query = question
     if agent["id"] == "clinic":
         if re.search(r"\b(time|timing|timings|hour|hours|open|close|closing)\b", question, re.I):
@@ -1538,7 +1806,8 @@ def _kb_answer(agent: Dict[str, Any], question: str) -> Optional[str]:
             query += " consultation fees insurance cashless Rs"
         elif re.search(r"\b(appoint|appointment|book|booking)\b", question, re.I):
             query += " appointments book WhatsApp name date time reference"
-    hits = [chunk for score, chunk in kb.rank(query, k=2) if score >= 1.2]
+    threshold = 0.35 if is_doc else 1.2
+    hits = [chunk for score, chunk in kb.rank(query, k=3) if score >= threshold]
     if not hits:
         return None
     snippet = hits[0].strip()
@@ -1546,7 +1815,9 @@ def _kb_answer(agent: Dict[str, Any], question: str) -> Optional[str]:
         cut = snippet[:420]
         snippet = cut[: cut.rfind(".") + 1] if "." in cut else cut
     lead = "Here's what I can share"
-    if agent["id"] == "clinic":
+    if is_doc:
+        lead = "Here's what I found in the knowledge document"
+    elif agent["id"] == "clinic":
         lead = "Here's what I have from the clinic information"
     return f"{lead}:\n\n{snippet}\n\nWant me to help with anything specific?"
 
@@ -1554,8 +1825,11 @@ def _kb_answer(agent: Dict[str, Any], question: str) -> Optional[str]:
 def _groq_answer(agent: Dict[str, Any], question: str, history: List[Dict[str, str]]) -> Optional[str]:
     if not GROQ_API_KEY:
         return None
-    kb = KNOWLEDGE.get(agent.get("knowledge", "profile"), PROFILE_KB)
-    context = "\n\n".join(chunk for score, chunk in kb.rank(question, k=3) if score >= 1.0) or "(no matching context)"
+    kb, is_doc = _agent_knowledge_kb(agent)
+    threshold = 0.35 if is_doc else 1.0
+    context = "\n\n".join(
+        chunk for score, chunk in kb.rank(question, k=3) if score >= threshold
+    ) or "(no matching context)"
     system = agent.get("prompt", "") + "\n\nCONTEXT:\n" + context
     messages = [{"role": "system", "content": system}]
     messages += history[-6:]
@@ -1969,6 +2243,8 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             created: List[str] = []
             if isinstance(custom, list) and custom:
                 created = register_custom_agents(custom)
+            if isinstance(payload.get("knowledgeOverrides"), dict):
+                _set_knowledge_overrides(payload.get("knowledgeOverrides"))
 
             if "active" in payload:
                 if not set_active_agent(str(payload.get("active"))):
@@ -2115,20 +2391,71 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
         _save_config(CONFIG_OVERRIDE)
         return respond(200, {"ok": True})
 
-    # ---------------- knowledge: upload & store document in ChromaDB ----------------
+    # ---------------- knowledge: upload/list/delete RAG documents ----------------
     if segment == "knowledge" and not is_auth_path:
+        scope = str(_header(headers, "x-user-id") or "global")
+        if method == "GET":
+            return respond(200, {
+                "ok": True,
+                "documents": _list_knowledge_documents(scope),
+                "storage": "postgres" if _HAVE_POSTGRES and DATABASE_URL else (
+                    "redis" if _redis_available() else "local"
+                ),
+            })
         if method != "POST":
             return respond(405, {"ok": False, "error": "method not allowed"})
         try:
             payload = json.loads(body.decode("utf-8") or "{}")
         except Exception:
             return respond(400, {"ok": False, "error": "invalid json"})
-        kb_name = str(payload.get("kbName") or "custom").strip() or "custom"
+        action = str(payload.get("action") or "upload").strip().lower()
+        if action == "delete":
+            kb_name = _slug(str(payload.get("kbName") or ""), "")
+            store = _load_knowledge_store(scope)
+            if not kb_name or kb_name not in store:
+                return respond(404, {"ok": False, "error": "document not found"})
+            store.pop(kb_name, None)
+            _save_knowledge_store(scope, store)
+            return respond(200, {
+                "ok": True,
+                "deleted": kb_name,
+                "documents": _list_knowledge_documents(scope),
+            })
+        source = str(payload.get("fileName") or payload.get("filename") or "").strip()[:120]
+        kb_name = str(
+            payload.get("kbName") or payload.get("name") or os.path.splitext(source)[0] or "custom"
+        ).strip() or "custom"
         text = str(payload.get("text") or "").strip()
+        if not text and payload.get("fileData"):
+            import base64
+
+            raw_data = str(payload.get("fileData") or "")
+            if raw_data.startswith("data:") and "," in raw_data:
+                raw_data = raw_data.split(",", 1)[1]
+            try:
+                blob = base64.b64decode(raw_data)
+            except Exception:
+                return respond(400, {"ok": False, "error": "invalid file encoding"})
+            if len(blob) > 10 * 1024 * 1024:
+                return respond(400, {"ok": False, "error": "file is larger than 10MB"})
+            text, extract_error = _extract_document_text(
+                source, blob, str(payload.get("mimeType") or "")
+            )
+            if extract_error:
+                return respond(400, {"ok": False, "error": extract_error})
+            text = (text or "").strip()
         if not text:
-            return respond(400, {"ok": False, "error": "no text provided"})
-        result = _store_knowledge_text(text, kb_name)
-        return respond(200, {"ok": result.get("ok", False), **{k: v for k, v in result.items() if k != "ok"}})
+            return respond(400, {"ok": False, "error": "no readable text provided"})
+        result = _store_knowledge_text(text, kb_name, source=source or None, scope=scope)
+        if not result.get("ok"):
+            return respond(400, {**result, "documents": _list_knowledge_documents(scope)})
+        return respond(200, {
+            **result,
+            "documents": _list_knowledge_documents(scope),
+            "storage": "postgres" if _HAVE_POSTGRES and DATABASE_URL else (
+                "redis" if _redis_available() else "local"
+            ),
+        })
     # ---------------- auth: register / login / setup wizard ----------------
     if is_auth_path:
         if method == "POST":
