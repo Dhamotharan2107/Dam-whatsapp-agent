@@ -81,7 +81,23 @@
 .tpl-item button { border: 1px solid var(--border, #23314a); background: transparent; color: var(--muted, #8194ad); border-radius: 7px; padding: 4px 8px; font-size: 10.5px; }
 .auth-done { text-align: center; padding: 8px 0 2px; }
 .auth-done .check { font-size: 38px; margin-bottom: 6px; }
-@media (max-width: 520px) {
-  .auth-screen { padding: 12px; align-items: flex-start; }
-  .auth-card { max-width: none; margin: auto 0; padding: 20px 16px; }
+@media (max-width: 600px) {
+  .auth-screen { padding: 10px; align-items: flex-start; }
+  .auth-card { max-width: none; margin: auto 0; padding: 16px 14px; border-radius: 14px; }
+  .auth-brand { margin-bottom: 10px; }
+  .auth-card h1 { font-size: 15px; }
+  .auth-progress { gap: 4px; margin-bottom: 12px; }
+  .auth-progress span { height: 3px; }
+  .auth-step-icon { width: 34px; height: 34px; font-size: 16px; border-radius: 10px; }
+  .auth-section { padding: 10px; border-radius: 10px; margin-bottom: 8px; }
+  .auth-section-title { font-size: 9.5px; margin-bottom: 8px; }
+  .auth-grid-2 { grid-template-columns: 1fr; gap: 8px; }
+  .auth-field { margin-bottom: 9px; }
+  .auth-field input, .auth-field select { padding: 9px 10px; font-size: 12px; }
+  .auth-btn { padding: 10px; font-size: 12px; }
+  .auth-row { flex-direction: column; }
+  .auth-done .check { font-size: 32px; }
+}
+@media (max-height: 620px) {
+  .auth-screen { align-items: flex-start; }
 }

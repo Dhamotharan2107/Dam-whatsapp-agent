@@ -92,20 +92,6 @@
     return html + '</div>';
   }
 
-  function renderAuthMcpList() {
-    var list = $('#authMcpList');
-    if (!list) return;
-    var servers = (session && session.mcpServers) || [];
-    list.innerHTML = servers.length
-      ? servers.map(function (m) {
-          return '<div class="tpl-item" data-mcp="' + esc(m.id) + '"><strong>' + esc(m.name) +
-            ' <span class="auth-hint">' + esc(m.transport || 'http') + '</span></strong>' +
-            '<button type="button" data-mcp-act="test">Test</button>' +
-            '<button type="button" data-mcp-act="delete">Delete</button></div>';
-        }).join('')
-      : '<p class="auth-hint">No MCP servers yet — optional, add one below.</p>';
-  }
-
   function stepMarkup() {
     if (step === 'login') {
       return '<section class="auth-step" data-step="login">' +
@@ -134,7 +120,7 @@
       var webhook = (session && session.webhookUrl) || 'https://dam-whatsapp-agent.vercel.app/' + (session && session.uid ? session.uid : 'uidXXXX') + '/webhook';
       var cfg = (session && session.config) || {};
       return '<section class="auth-step" data-step="connect">' +
-        '<div class="auth-step-head"><span class="auth-step-icon">⚡</span><div><h2>Connect your workspace</h2><p>Step 2 of 3 — WaGate sends, Groq thinks, MCP adds tools.</p></div></div>' +
+        '<div class="auth-step-head"><span class="auth-step-icon">⚡</span><div><h2>Connect WhatsApp automation</h2><p>Step 2 of 3 — WaGate delivers messages, Groq powers replies.</p></div></div>' +
 
         '<div class="auth-section"><div class="auth-section-title"><span>1</span> WaGate delivery</div>' +
         field('authWagateUrl', 'WaGate URL', 'https://wagate.opendrap.website/v1', 'text', 'Your WaGate API base URL.') +
@@ -151,25 +137,13 @@
         field('authGroqModel', 'Model name', cfg.groqModel || 'meta-llama/llama-3.1-8b-instant') +
         '</div></div>' +
 
-        '<div class="auth-section"><div class="auth-section-title"><span>3</span> MCP servers <em>optional</em></div>' +
-        '<div class="auth-grid-2">' +
-        field('authMcpName', 'Connection name', 'Filesystem MCP') +
-        '<div class="auth-field"><label for="authMcpTransport">Transport</label><select id="authMcpTransport">' +
-        '<option value="http">HTTP / Streamable HTTP</option><option value="sse">SSE</option>' +
-        '<option value="stdio">stdio / local command</option></select></div>' +
-        '</div>' +
-        field('authMcpUrl', 'Server URL', 'https://mcp.example.com/mcp') +
-        field('authMcpToken', 'Bearer token (optional)', 'token') +
-        '<button type="button" class="auth-mini" id="authMcpAdd">+ Add MCP server</button>' +
-        '<div class="tpl-list" id="authMcpList"></div></div>' +
-
         '<div class="auth-error" id="authError"></div>' +
         '<button class="auth-btn primary" id="authGo">Finish setup →</button></section>';
     }
 
     return '<section class="auth-step auth-done" data-step="done">' +
       '<div class="check">✅</div><h2>You’re all set</h2>' +
-      '<p>Step 3 of 3 — your workspace is connected. Open the dashboard to manage MCP servers, WhatsApp automation, workflow and chat.</p>' +
+      '<p>Step 3 of 3 — your workspace is connected. Open the dashboard to manage your modules, workflow and chat.</p>' +
       '<button class="auth-btn primary" id="authDashboard">Open dashboard</button>' +
       '<button class="auth-btn" id="authWorkflow">Open workflow builder</button>' +
       '<button class="auth-btn" id="authChat">Open chat</button>' +
@@ -180,7 +154,6 @@
     root.innerHTML = '<div class="auth-screen" id="authScreen"><div class="auth-card">' +
       '<div class="auth-brand"><div class="mark">D</div><h1>DAM WhatsApp Agent</h1></div>' +
       progress() + stepMarkup() + '</div></div>';
-    renderAuthMcpList();
     bindStep();
   }
 
@@ -200,30 +173,6 @@
       if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { copy.textContent = 'Copied'; });
       else { copy.textContent = 'Copy the URL above'; }
     });
-    var addMcp = $('#authMcpAdd');
-    if (addMcp) addMcp.addEventListener('click', addMcpServer);
-    var mcpList = $('#authMcpList');
-    if (mcpList && step === 'connect') {
-      mcpList.addEventListener('click', function (event) {
-        var item = event.target.closest('[data-mcp]');
-        if (!item) return;
-        var id = item.getAttribute('data-mcp');
-        var action = event.target.closest('[data-mcp-act]');
-        if (!action) return;
-        var act = action.getAttribute('data-mcp-act');
-        error('');
-        setBusy(true);
-        authPost(act === 'test' ? 'mcp_test' : 'mcp_delete', { id: id })
-          .then(function (data) {
-            setBusy(false);
-            if (!data.ok) { error(data.error || 'Action failed'); return; }
-            if (data.session) saveSession(data.session);
-            if (data.message) { error(data.message); }
-            renderAuthMcpList();
-          })
-          .catch(function () { error('Cannot reach the server'); setBusy(false); });
-      });
-    }
     var workflow = $('#authWorkflow');
     if (workflow) workflow.addEventListener('click', function () {
       location.href = 'workflow-builder.html';
@@ -244,32 +193,6 @@
     });
   }
 
-  function addMcpServer() {
-    if (busy) return;
-    var transport = ($('#authMcpTransport') && $('#authMcpTransport').value) || 'http';
-    var payload = {
-      name: val('#authMcpName'),
-      transport: transport,
-      url: val('#authMcpUrl'),
-      command: val('#authMcpCommand'),
-      accessToken: val('#authMcpToken')
-    };
-    if (!payload.name) { error('Give the connection a name.'); return; }
-    if (transport === 'stdio' && !payload.command) { error('A command is required for stdio.'); return; }
-    if (transport !== 'stdio' && !payload.url) { error('A URL is required for HTTP/SSE.'); return; }
-    error('');
-    setBusy(true);
-    authPost('mcp_add', payload).then(function (data) {
-      setBusy(false);
-      if (!data.ok) { error(data.error || 'Could not add MCP server'); return; }
-      if (data.session) saveSession(data.session);
-      renderAuthMcpList();
-      $('#authMcpName').value = '';
-      $('#authMcpUrl').value = '';
-      $('#authMcpToken').value = '';
-    }).catch(function () { error('Cannot reach the server'); setBusy(false); });
-  }
-
   function submit() {
     if (busy) return;
     error('');
@@ -280,10 +203,6 @@
         .then(function (data) {
           if (!data.ok) { error(data.error || 'Login failed'); setBusy(false); return; }
           saveSession(data.session);
-          var cfg = (data.session && data.session.config) || {};
-          if (!cfg.wagateToken || !cfg.groqKey) {
-            step = 'connect'; render(); return;
-          }
           // Always land on the dashboard after a successful login.
           if (location.pathname.indexOf('dashboard.html') !== -1) unlock();
           else location.href = 'dashboard.html';
@@ -341,13 +260,7 @@
 
   // If a completed session exists, open straight into the app.
   if (session && session.uid && session.token) {
-    var cfg = (session.config || {});
-    if (cfg.wagateUrl && cfg.wagateToken && cfg.groqKey) {
-      setTimeout(unlock, 0);
-    } else {
-      step = 'connect';
-      render();
-    }
+    setTimeout(unlock, 0);
   } else {
     render();
   }
