@@ -51,17 +51,20 @@ except Exception:  # pragma: no cover - chroma optional
 # Configuration
 # --------------------------------------------------------------------------
 
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
-GROQ_MODEL = os.environ.get("GROQ_MODEL", "meta-llama/llama-3.1-8b-instant")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", CONFIG_OVERRIDE.get("groqKey", ""))
+GROQ_MODEL = os.environ.get("GROQ_MODEL", CONFIG_OVERRIDE.get("groqModel", "meta-llama/llama-3.1-8b-instant"))
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 # WaGate (https://wagate.opendrap.website/docs)
-WA_API_URL = (os.environ.get("WA_API_URL") or "https://wagate.opendrap.website/v1").rstrip("/")
-WA_API_TOKEN = os.environ.get("WA_API_TOKEN") or os.environ.get("WAGATE_TOKEN", "")
+WA_API_URL = ((os.environ.get("WA_API_URL") or CONFIG_OVERRIDE.get("wagateUrl")) or "https://wagate.opendrap.website/v1").rstrip("/")
+WA_API_TOKEN = os.environ.get("WA_API_TOKEN") or os.environ.get("WAGATE_TOKEN", CONFIG_OVERRIDE.get("wagateToken", ""))
 WA_DEVICE_ID = os.environ.get("WA_DEVICE_ID", "").strip()
-WA_WEBHOOK_SECRET = os.environ.get("WA_WEBHOOK_SECRET") or os.environ.get("WAGATE_WEBHOOK_SECRET", "")
-VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", "")
+WA_WEBHOOK_SECRET = os.environ.get("WA_WEBHOOK_SECRET") or os.environ.get("WAGATE_WEBHOOK_SECRET", CONFIG_OVERRIDE.get("webhookSecret", ""))
+VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", CONFIG_OVERRIDE.get("verifyToken", ""))
 OWNER_NUMBER = os.environ.get("OWNER_NUMBER", "")
+
+# Runtime overrides set by the /api/config endpoint (UI config)
+CONFIG_OVERRIDE = {}
 
 REDIS_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "").rstrip("/")
 REDIS_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")

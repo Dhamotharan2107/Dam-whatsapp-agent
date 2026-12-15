@@ -449,6 +449,36 @@
         <input id="fromInput" placeholder="web-demo" />
         <small>A stable id so the bot remembers your conversation and booking flow.</small>
       </div>
+      <div class="field">
+        <label for="wagateUrl">WaGate URL</label>
+        <input id="wagateUrl" placeholder="https://wagate.opendrap.website/v1" />
+        <small>Base URL for WaGate API (send messages, webhook).</small>
+      </div>
+      <div class="field">
+        <label for="wagateToken">WaGate Token</label>
+        <input id="wagateToken" placeholder="your-wagate-token" />
+        <small>Organization token from WaGate → API keys.</small>
+      </div>
+      <div class="field">
+        <label for="webhookSecret">Webhook Secret</label>
+        <input id="webhookSecret" placeholder="optional-webhook-secret" />
+        <small>Secret for X‑Signature HMAC verification of incoming webhooks.</small>
+      </div>
+      <div class="field">
+        <label for="verifyToken">Verify Token</label>
+        <input id="verifyToken" placeholder="optional-verify-token" />
+        <small>Legacy Meta‑style hub.verify_token (optional).</small>
+      </div>
+      <div class="field">
+        <label for="groqKey">Groq API Key</label>
+        <input id="groqKey" placeholder="your-groq-api-key" />
+        <small>Enables LLM replies via Groq. Without it, answers come from the knowledge base.</small>
+      </div>
+      <div class="field">
+        <label for="groqModel">Groq Model</label>
+        <input id="groqModel" placeholder="meta-llama/llama-3.1-8b-instant" />
+        <small>Default <code>meta-llama/llama-3.1-8b-instant</code>.</small>
+      </div>
     </div>
     <div class="modal-foot">
       <button class="btn ghost" id="cancelSettings">Cancel</button>
@@ -893,10 +923,34 @@
   $('#saveSettings').addEventListener('click', () => {
     cfg.apiBase = $('#apiInput').value.trim().replace(/\/$/, '');
     cfg.from = $('#fromInput').value.trim() || cfg.from;
-    saveCfg();
-    closeSettings();
-    renderHeader();
-    loadAgents();
+    // Collect new WaGate / Groq settings
+    const wagateUrl = $('#wagateUrl').value.trim().replace(/\/$/, '') || cfg.wagateUrl;
+    const wagateToken = $('#wagateToken').value.trim() || cfg.wagateToken;
+    const webhookSecret = $('#webhookSecret').value.trim() || cfg.webhookSecret;
+    const verifyToken = $('#verifyToken').value.trim() || cfg.verifyToken;
+    const groqKey = $('#groqKey').value.trim() || cfg.groqKey;
+    const groqModel = $('#groqModel').value.trim() || cfg.groqModel;
+
+    // Persist to localStorage so the page remembers across reloads
+    try {
+      localStorage.setItem('wa-settings-v1', JSON.stringify({
+        wagateUrl, wagateToken, webhookSecret, verifyToken, groqKey, groqModel
+      }));
+    } catch (e) {}
+
+    // Send to backend so the API server can pick it up (will be read on next request)
+    fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        wagateUrl, wagateToken, webhookSecret, verifyToken, groqKey, groqModel
+      })
+    }).then(() => {
+      saveCfg();
+      closeSettings();
+      renderHeader();
+      loadAgents();
+    });
   });
 
   document.addEventListener('keydown', (event) => {
