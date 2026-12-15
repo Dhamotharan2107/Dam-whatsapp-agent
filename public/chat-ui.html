@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DAM WhatsApp Agent — Chat</title>
+<meta name="description" content="Live web chat demo for the multi-agent WhatsApp assistant powered by the Vercel Python API." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #070b12;
+    --panel: #0f1829;
+    --panel-2: #13203a;
+    --card: #111c2e;
+    --border: #22314a;
+    --border-soft: #1a2740;
+    --text: #eaf0fa;
+    --muted: #8194ad;
+    --muted-2: #5b6c85;
+    --accent: #06d6a0;
+    --accent-ink: #04120e;
+    --bot: #13243a;
+    --user: #0d4a3d;
+    --danger: #fb7185;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    background:
+      radial-gradient(900px 520px at 85% -10%, rgba(6, 214, 160, .08), transparent 60%),
+      radial-gradient(700px 460px at 0% 110%, rgba(59, 130, 246, .09), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  a { color: inherit; text-decoration: none; }
+
+  .pagebar {
+    height: 58px; flex: none;
+    display: flex; align-items: center; gap: 12px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--border-soft);
+    background: rgba(7, 11, 18, .72);
+    backdrop-filter: blur(12px);
+    position: relative; z-index: 30;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark {
+    width: 30px; height: 30px; border-radius: 9px;
+    display: grid; place-items: center;
+    background: linear-gradient(145deg, #06d6a0, #0e9f7d);
+    color: #04120e; font-weight: 800; font-size: 15px;
+  }
+  .brand strong { font-size: 13.5px; letter-spacing: -.01em; }
+  .pagebar .spacer { flex: 1; }
+  .link {
+    font-size: 12px; color: var(--muted); font-weight: 600;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 7px 10px; border-radius: 9px; border: 1px solid transparent;
+  }
+  .link:hover { color: var(--text); border-color: var(--border); background: var(--panel); }
+  .link svg { width: 14px; height: 14px; }
+
+  .stage {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 22px 16px 26px;
+    min-height: 0;
+  }
+
+  .phone {
+    width: 100%;
+    max-width: 468px;
+    height: min(812px, calc(100vh - 110px));
+    min-height: 520px;
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    overflow: hidden;
+    background: var(--panel);
+    box-shadow: 0 36px 90px -40px #000, 0 0 0 1px rgba(255, 255, 255, .02) inset;
+    position: relative;
+  }
+
+  /* ---------- header ---------- */
+  .chat-head {
+    flex: none;
+    display: flex; align-items: center; gap: 11px;
+    padding: 13px 15px;
+    border-bottom: 1px solid var(--border-soft);
+    background: linear-gradient(180deg, #14213a, #101a2c);
+    position: relative; z-index: 5;
+  }
+  .avatar {
+    width: 42px; height: 42px; border-radius: 13px; flex: none;
+    display: grid; place-items: center; font-size: 21px;
+    background: color-mix(in srgb, var(--agent, #06d6a0) 16%, #0c1625);
+    border: 1px solid color-mix(in srgb, var(--agent, #06d6a0) 35%, transparent);
+  }
+  .head-meta { min-width: 0; flex: 1; }
+  .head-meta h1 { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .head-meta p { margin: 2px 0 0; font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+  .dot.pulse { animation: pulse 1.8s ease-out infinite; }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(6, 214, 160, .55); }
+    70% { box-shadow: 0 0 0 7px rgba(6, 214, 160, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(6, 214, 160, 0); }
+  }
+  .head-actions { display: flex; align-items: center; gap: 5px; flex: none; }
+  .icon-btn {
+    width: 32px; height: 32px; border-radius: 9px;
+    display: grid; place-items: center;
+    border: 1px solid transparent; background: transparent; color: var(--muted);
+    transition: .15s ease;
+  }
+  .icon-btn:hover { color: var(--text); border-color: var(--border); background: rgba(255, 255, 255, .03); }
+  .icon-btn svg { width: 16px; height: 16px; }
+  .icon-btn.on { color: var(--accent); border-color: rgba(6, 214, 160, .3); background: rgba(6, 214, 160, .08); }
+
+  /* ---------- agent switcher ---------- */
+  .agent-pop {
+    position: absolute;
+    top: 62px; right: 10px; left: 10px;
+    z-index: 20;
+    border: 1px solid var(--border);
+    border-radius: 15px;
+    background: #101c30;
+    box-shadow: 0 30px 60px -20px #000;
+    padding: 8px;
+    max-height: min(58vh, 420px);
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #26364f transparent;
+    animation: drop .16s ease-out;
+  }
+  .agent-pop[hidden] { display: none; }
+  @keyframes drop { from { opacity: 0; transform: translateY(-5px); } }
+  .agent-pop .pop-title {
+    font-size: 9.5px; font-weight: 800; letter-spacing: .11em; text-transform: uppercase;
+    color: var(--muted-2); padding: 6px 9px 7px;
+  }
+  .agent-option {
+    width: 100%;
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 9px; border-radius: 10px;
+    border: 1px solid transparent; background: transparent;
+    text-align: left; transition: .14s ease;
+  }
+  .agent-option:hover { background: #16253c; }
+  .agent-option.active { background: rgba(6, 214, 160, .07); border-color: rgba(6, 214, 160, .28); }
+  .agent-option .ico {
+    width: 32px; height: 32px; border-radius: 9px; flex: none;
+    display: grid; place-items: center; font-size: 16px;
+    background: color-mix(in srgb, var(--accent-2) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent-2) 28%, transparent);
+  }
+  .agent-option .txt { min-width: 0; flex: 1; }
+  .agent-option .txt strong { display: block; font-size: 12.5px; font-weight: 600; }
+  .agent-option .txt span { display: block; font-size: 10.5px; color: var(--muted-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .agent-option .check { color: var(--accent); font-size: 13px; opacity: 0; }
+  .agent-option.active .check { opacity: 1; }
+  .agent-pop .pop-note { padding: 8px 9px 4px; font-size: 10px; color: var(--muted-2); border-top: 1px solid var(--border-soft); margin-top: 5px; }
+
+  /* ---------- banners ---------- */
+  .banner {
+    flex: none;
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 15px;
+    font-size: 10.5px; line-height: 1.4;
+    background: rgba(245, 158, 11, .1);
+    color: #fcd34d;
+    border-bottom: 1px solid rgba(245, 158, 11, .22);
+  }
+  .banner[hidden] { display: none; }
+  .banner button {
+    margin-left: auto; flex: none;
+    border: 1px solid rgba(245, 158, 11, .4); background: transparent; color: inherit;
+    font-size: 10px; font-weight: 700; padding: 3px 8px; border-radius: 6px;
+  }
+
+  /* ---------- messages ---------- */
+  .messages {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px 16px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    background:
+      radial-gradient(circle at 1px 1px, rgba(255, 255, 255, .028) 1px, transparent 0) 0 0 / 20px 20px,
+      #0a1220;
+    scrollbar-width: thin;
+    scrollbar-color: #26364f transparent;
+  }
+  .messages::-webkit-scrollbar { width: 6px; }
+  .messages::-webkit-scrollbar-thumb { background: #26364f; border-radius: 6px; }
+
+  .day { align-self: center; font-size: 9.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); background: #0e1a2c; border: 1px solid var(--border-soft); padding: 4px 10px; border-radius: 999px; margin-bottom: 3px; }
+  .system {
+    align-self: center; max-width: 90%;
+    font-size: 10.5px; color: #9ad9c8;
+    background: rgba(6, 214, 160, .09);
+    border: 1px solid rgba(6, 214, 160, .2);
+    padding: 5px 11px; border-radius: 999px;
+    text-align: center; line-height: 1.4;
+    animation: pop .2s ease-out;
+  }
+
+  .msg-row { display: flex; gap: 8px; align-items: flex-end; animation: pop .2s ease-out; }
+  .msg-row.me { justify-content: flex-end; }
+  @keyframes pop { from { opacity: 0; transform: translateY(5px); } }
+  .msg-avatar {
+    width: 24px; height: 24px; border-radius: 8px; flex: none;
+    display: grid; place-items: center; font-size: 12px;
+    background: rgba(6, 214, 160, .1); border: 1px solid rgba(6, 214, 160, .22);
+    margin-bottom: 2px;
+  }
+  .bubble {
+    max-width: 82%;
+    padding: 9px 12px 7px;
+    border-radius: 14px 14px 14px 5px;
+    background: var(--bot);
+    border: 1px solid #1d324c;
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: #dde9f7;
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+  }
+  .bubble.me {
+    background: var(--user);
+    border-color: #12604f;
+    color: #e6fff9;
+    border-radius: 14px 14px 5px 14px;
+  }
+  .bubble a { color: #7ef0d8; text-decoration: underline; }
+  .bubble strong { font-weight: 700; }
+  .bubble .time { display: block; text-align: right; font-size: 9px; opacity: .5; margin-top: 3px; }
+  .bubble.me .time { text-align: left; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 2px 32px; max-width: 84%; }
+  .chip-btn {
+    font-size: 11px; font-weight: 600;
+    padding: 6px 11px; border-radius: 999px;
+    border: 1px solid #1f4a44;
+    background: rgba(6, 214, 160, .08);
+    color: #9ff0da;
+    transition: .14s ease;
+  }
+  .chip-btn:hover { background: rgba(6, 214, 160, .17); border-color: rgba(6, 214, 160, .45); }
+  .chip-btn:disabled { opacity: .45; cursor: default; }
+
+  .typing { display: flex; gap: 8px; align-items: flex-end; margin-top: 2px; }
+  .typing .bubble { padding: 11px 13px; display: flex; gap: 4px; align-items: center; }
+  .typing i { width: 5px; height: 5px; border-radius: 50%; background: #7f93ac; display: block; animation: blink 1.3s infinite; }
+  .typing i:nth-child(2) { animation-delay: .18s; }
+  .typing i:nth-child(3) { animation-delay: .36s; }
+  @keyframes blink { 0%, 60%, 100% { opacity: .25; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
+
+  /* ---------- composer ---------- */
+  .composer {
+    flex: none;
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--border-soft);
+    background: #0c1626;
+  }
+  .composer-row { display: flex; align-items: flex-end; gap: 8px; }
+  .composer textarea {
+    flex: 1; min-width: 0;
+    min-height: 42px; max-height: 116px;
+    resize: none;
+    border: 1px solid #22344f;
+    background: #101d31;
+    border-radius: 20px;
+    padding: 11px 15px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--text);
+    transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  .composer textarea::placeholder { color: var(--muted-2); }
+  .composer textarea:focus { outline: none; border-color: rgba(6, 214, 160, .55); box-shadow: 0 0 0 3px rgba(6, 214, 160, .09); }
+  .send {
+    width: 42px; height: 42px; flex: none;
+    border-radius: 50%; border: none;
+    background: var(--accent); color: var(--accent-ink);
+    display: grid; place-items: center;
+    transition: .15s ease;
+    box-shadow: 0 10px 24px -12px rgba(6, 214, 160, .9);
+  }
+  .send:hover { background: #22e6b2; }
+  .send:disabled { background: #1d3a38; color: #5f8a82; box-shadow: none; cursor: default; }
+  .send svg { width: 17px; height: 17px; }
+  .composer-note { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 4px 0; font-size: 9.5px; color: var(--muted-2); }
+  .composer-note code { font-size: 9px; color: #6fdfc4; }
+
+  /* ---------- settings modal ---------- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 100;
+    background: rgba(3, 7, 13, .74);
+    backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center;
+    padding: 18px;
+  }
+  .overlay[hidden] { display: none; }
+  .modal {
+    width: 100%; max-width: 420px;
+    border: 1px solid var(--border); border-radius: 18px;
+    background: linear-gradient(180deg, #111d30, #0c1523);
+    box-shadow: 0 30px 80px -30px #000;
+    animation: drop .18s ease-out;
+  }
+  .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 0; }
+  .modal-head h3 { margin: 0; font-size: 15px; font-weight: 700; }
+  .modal-head p { margin: 4px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+  .modal-close { border: 1px solid var(--border-soft); background: #0b1424; color: var(--muted); width: 28px; height: 28px; border-radius: 8px; flex: none; }
+  .modal-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 10px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted-2); }
+  .field input { width: 100%; border: 1px solid var(--border); background: #0a1424; border-radius: 9px; padding: 9px 11px; font-size: 12.5px; }
+  .field input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(6, 214, 160, .1); }
+  .field small { font-size: 10px; color: var(--muted-2); line-height: 1.5; }
+  .modal-foot { display: flex; gap: 8px; padding: 0 20px 18px; }
+  .btn {
+    border: 1px solid var(--border); background: var(--panel); color: var(--text);
+    padding: 9px 13px; border-radius: 9px; font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .btn.primary { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+  .btn.ghost { background: transparent; }
+  .modal-foot .btn { flex: 1; }
+
+  @media (max-width: 560px) {
+    .pagebar { padding: 0 14px; }
+    .pagebar .link span { display: none; }
+    .stage { padding: 0; }
+    .phone { height: calc(100vh - 58px); max-width: none; border-radius: 0; border: none; }
+    .msg-avatar { display: none; }
+    .chips { margin-left: 0; }
+  }
+  @media (max-height: 700px) {
+    .stage { padding-top: 12px; padding-bottom: 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="pagebar">
+  <div class="brand">
+    <div class="brand-mark">D</div>
+    <strong>DAM WhatsApp Agent</strong>
+  </div>
+  <span class="spacer"></span>
+  <a class="link" href="workflow-builder.html">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="6" r="2.4"/><circle cx="19" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M7 7.5 10 16M17 7.5 14 16"/></svg>
+    <span>Workflow builder</span>
+  </a>
+  <button class="link" id="openSettings">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 8.9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6h.09A1.7 1.7 0 0 0 10 3.05V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09c.26.66.9 1.11 1.6 1.11H21a2 2 0 1 1 0 4h-.09c-.7 0-1.34.45-1.51 1.1Z"/></svg>
+    <span>API settings</span>
+  </button>
+</header>
+
+<main class="stage">
+  <section class="phone" aria-label="WhatsApp chat demo">
+    <!-- header -->
+    <div class="chat-head">
+      <div class="avatar" id="agentAvatar">🏥</div>
+      <div class="head-meta">
+        <h1 id="agentName">Clinic Agent</h1>
+        <p><span class="dot pulse" style="color:var(--accent)"></span><span id="agentStatus">online · WhatsApp assistant</span></p>
+      </div>
+      <div class="head-actions">
+        <button class="icon-btn" id="resetChat" title="Reset conversation" aria-label="Reset conversation">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        </button>
+        <button class="icon-btn on" id="toggleAgents" title="Switch agent" aria-label="Switch agent" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </div>
+
+      <div class="agent-pop" id="agentPop" hidden>
+        <div class="pop-title">Route the inbox</div>
+        <div id="agentList"></div>
+        <div class="pop-note">Only one agent is live at a time. The workflow builder flips the same switch.</div>
+      </div>
+    </div>
+
+    <div class="banner" id="banner" hidden>
+      <span class="dot"></span>
+      <span id="bannerText">Backend not connected — showing local demo replies.</span>
+      <button id="retry">Retry</button>
+    </div>
+
+    <!-- messages -->
+    <div class="messages" id="messages" role="log" aria-live="polite" aria-label="Conversation"></div>
+
+    <!-- composer -->
+    <form class="composer" id="composer">
+      <div class="composer-row">
+        <textarea id="input" rows="1" placeholder="Type a message…" aria-label="Message" autocomplete="off"></textarea>
+        <button class="send" id="send" type="submit" aria-label="Send message">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 14 0"/><path d="m13 6 6 6-6 6"/></svg>
+        </button>
+      </div>
+      <div class="composer-note">
+        <span>Demo number · this browser only</span>
+        <span>API: <code id="apiLabel">/api/chat</code></span>
+      </div>
+    </form>
+  </section>
+</main>
+
+<!-- settings -->
+<div class="overlay" id="settingsOverlay" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <div class="modal-head">
+      <div>
+        <h3 id="settingsTitle">API connection</h3>
+        <p>Point this chat at your Vercel deployment or the local <code>dev_server.py</code>.</p>
+      </div>
+      <button class="modal-close" id="closeSettings" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label for="apiInput">API base URL</label>
+        <input id="apiInput" placeholder="https://your-app.vercel.app" />
+        <small>Leave empty to use this page's origin. When opened as a file, it defaults to <code>http://localhost:3000</code>.</small>
+      </div>
+      <div class="field">
+        <label for="fromInput">Demo user id</label>
+        <input id="fromInput" placeholder="web-demo" />
+        <small>A stable id so the bot remembers your conversation and booking flow.</small>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" id="cancelSettings">Cancel</button>
+      <button class="btn primary" id="saveSettings">Save &amp; reconnect</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  'use strict';
+
+  const STORAGE_KEY = 'wa-chat-demo/v1';
+  const FALLBACK_AGENTS = [
+    { id: 'recruiter', name: 'Recruiter Agent', icon: '💼', accent: '#3b82f6', description: 'Hiring conversations, skills, CTC and interviews.' },
+    { id: 'freelance', name: 'Freelance Agent', icon: '🧑‍💻', accent: '#10b981', description: 'Client projects, automation and quotes.' },
+    { id: 'clinic', name: 'Clinic Agent', icon: '🏥', accent: '#a78bfa', description: 'Appointments, timings, doctors and fees.' }
+  ];
+  const GREETINGS = {
+    recruiter: "Hi! You're talking to Dhamotharan's hiring assistant. He is an AI & Backend Engineer with 2.5+ years of experience and 15+ projects delivered. What would you like to know?",
+    freelance: "Hey! This is Dhamotharan's project assistant. He builds websites, automation and WhatsApp/AI chatbots. Tell me what you want to build.",
+    clinic: 'Welcome to Bharath Clinic 🏥 I can book an appointment, share doctor timings, fees and directions. How can I help you today?'
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const messagesEl = $('#messages');
+  const input = $('#input');
+  const sendBtn = $('#send');
+
+  const defaultApiBase = () => (location.protocol === 'http:' || location.protocol === 'https:')
+    ? '' : 'http://localhost:3000';
+
+  let cfg = { apiBase: defaultApiBase(), from: 'web-' + Math.random().toString(36).slice(2, 8) };
+  let agents = FALLBACK_AGENTS.slice();
+  let activeId = 'clinic';
+  let online = false;
+  let busy = false;
+  let demoBooking = null;
+  let chipLabels = {};
+
+  /* ------------------------------------------------------------------ */
+  function saveCfg() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg)); } catch (err) {}
+  }
+
+  function loadCfg() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        if (typeof parsed.apiBase === 'string') cfg.apiBase = parsed.apiBase;
+        if (typeof parsed.from === 'string' && parsed.from) cfg.from = parsed.from;
+      }
+    } catch (err) {}
+  }
+
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+
+  function formatText(text) {
+    let safe = esc(text);
+    safe = safe.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    safe = safe.replace(/(https?:\/\/[^\s<]+)/g, (url) => {
+      const clean = url.replace(/[.,;:!?)]+$/, '');
+      const tail = url.slice(clean.length);
+      return '<a href="' + clean + '" target="_blank" rel="noopener">' + clean + '</a>' + tail;
+    });
+    return safe.replace(/\n/g, '<br />');
+  }
+
+  function apiUrl(path) {
+    return (cfg.apiBase || '').replace(/\/$/, '') + path;
+  }
+
+  async function api(path, options = {}) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await fetch(apiUrl(path), {
+        ...options,
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        signal: controller.signal
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  function agentById(id) {
+    return agents.find((a) => a.id === id) || agents[0] || FALLBACK_AGENTS[2];
+  }
+
+  function renderHeader() {
+    const agent = agentById(activeId);
+    document.documentElement.style.setProperty('--agent', agent.accent || '#06d6a0');
+    $('#agentAvatar').textContent = agent.icon || '🤖';
+    $('#agentName').textContent = agent.name || 'Agent';
+    $('#agentStatus').textContent = online ? 'online · WhatsApp assistant' : 'demo mode · backend offline';
+    $('#agentAvatar').style.setProperty('--agent', agent.accent || '#06d6a0');
+    $('#apiLabel').textContent = apiUrl('/api/chat');
+    const pop = $('#agentPop');
+    if (!pop.hidden) renderAgentList();
+  }
+
+  function renderAgentList() {
+    const list = $('#agentList');
+    list.innerHTML = agents.map((agent) => {
+      const live = agent.id === activeId;
+      return `
+        <button class="agent-option ${live ? 'active' : ''}" data-switch="${esc(agent.id)}"
+                style="--accent-2:${esc(agent.accent || '#06d6a0')}" aria-pressed="${live}">
+          <span class="ico">${esc(agent.icon || '🤖')}</span>
+          <span class="txt"><strong>${esc(agent.name)}</strong><span>${esc(agent.description || '')}</span></span>
+          <span class="check">✓</span>
+        </button>`;
+    }).join('');
+  }
+
+  function setOnline(value) {
+    online = value;
+    $('#banner').hidden = value;
+    renderHeader();
+  }
+
+  /* ------------------------------------------------------------------ */
+  function scrollDown() {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function addSystem(text) {
+    const el = document.createElement('div');
+    el.className = 'system';
+    el.textContent = text;
+    messagesEl.appendChild(el);
+    scrollDown();
+  }
+
+  function addBubble(kind, text) {
+    const row = document.createElement('div');
+    row.className = 'msg-row ' + (kind === 'me' ? 'me' : '');
+    const agent = agentById(activeId);
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    row.innerHTML = (kind === 'bot'
+      ? `<div class="msg-avatar">${esc(agent.icon || '🤖')}</div>`
+      : '') +
+      `<div class="bubble ${kind === 'me' ? 'me' : ''}">${formatText(text)}<span class="time">${time}</span></div>`;
+    messagesEl.appendChild(row);
+    scrollDown();
+    return row;
+  }
+
+  function addChips(buttons) {
+    if (!buttons || !buttons.length) return;
+    buttons.forEach((b) => { chipLabels[b.id] = b.title; });
+    const wrap = document.createElement('div');
+    wrap.className = 'chips';
+    wrap.innerHTML = buttons.map((b) =>
+      `<button class="chip-btn" type="button" data-chip="${esc(b.id)}">${esc(b.title)}</button>`
+    ).join('');
+    messagesEl.appendChild(wrap);
+    scrollDown();
+  }
+
+  let typingEl = null;
+  function setTyping(on) {
+    if (on && !typingEl) {
+      const agent = agentById(activeId);
+      typingEl = document.createElement('div');
+      typingEl.className = 'typing';
+      typingEl.innerHTML = `<div class="msg-avatar">${esc(agent.icon || '🤖')}</div>
+        <div class="bubble"><i></i><i></i><i></i></div>`;
+      messagesEl.appendChild(typingEl);
+      scrollDown();
+    }
+    if (!on && typingEl) {
+      typingEl.remove();
+      typingEl = null;
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  async function playReplies(replies) {
+    const list = Array.isArray(replies) ? replies : [];
+    for (let i = 0; i < list.length; i += 1) {
+      const reply = list[i];
+      if (reply.type === 'buttons') {
+        addChips(reply.buttons);
+        continue;
+      }
+      if (i > 0) await wait(180);
+      addBubble('bot', reply.body || '');
+    }
+  }
+
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  /* ------------------------------------------------------------------ */
+  async function send(text, buttonId) {
+    if (busy) return;
+    const message = (text || '').trim();
+    const label = buttonId ? (chipLabels[buttonId] || message) : message;
+    if (!message && !buttonId) return;
+
+    busy = true;
+    sendBtn.disabled = true;
+    clearChips();
+
+    if (label) addBubble('me', label);
+    setTyping(true);
+
+    try {
+      const data = await api('/api/chat', {
+        method: 'POST',
+        body: JSON.stringify({
+          from: cfg.from,
+          text: buttonId ? '' : message,
+          button_id: buttonId || null
+        })
+      });
+      setOnline(true);
+      if (data.agent && data.agent.id && data.agent.id !== activeId) {
+        activeId = data.agent.id;
+        renderHeader();
+        if (data.switched) addSystem('Inbox switched to ' + data.agent.name);
+      }
+      setTyping(false);
+      await playReplies(data.replies);
+    } catch (err) {
+      setTyping(false);
+      setOnline(false);
+      const fallback = demoReply(label);
+      if (fallback.system) addSystem(fallback.system);
+      await playReplies(fallback.replies);
+    } finally {
+      busy = false;
+      sendBtn.disabled = false;
+      input.focus();
+    }
+  }
+
+  function clearChips() {
+    messagesEl.querySelectorAll('.chips').forEach((el) => el.remove());
+  }
+
+  /* ------------------------------------------------------------------ */
+  function demoReply(text) {
+    const agent = agentById(activeId);
+    const q = (text || '').toLowerCase();
+    const replies = [];
+    if (agent.id === 'clinic') {
+      if (demoBooking) {
+        if (demoBooking.step === 'name') {
+          demoBooking.name = text;
+          demoBooking.step = 'slot';
+          replies.push({ type: 'text', body: 'Thanks, ' + demoBooking.name + '. What date and time would you prefer?' });
+        } else if (demoBooking.step === 'slot') {
+          demoBooking.slot = text;
+          demoBooking.step = 'phone';
+          replies.push({ type: 'text', body: 'Got it. What is the best 10-digit mobile number for the confirmation?' });
+        } else {
+          demoBooking = null;
+          replies.push({ type: 'text', body: 'Demo booking noted for ' + text + '. Connect the API to create a real reference number.' });
+          replies.push({ type: 'buttons', body: '', buttons: [{ id: 'C_TIMINGS', title: 'Timings' }, { id: 'C_LOCATION', title: 'Location' }] });
+        }
+        return { replies };
+      }
+      if (/(book|appoint)/.test(q)) {
+        demoBooking = { step: 'name' };
+        replies.push({ type: 'text', body: 'Sure, let\'s book it. What is the patient\'s full name?' });
+      } else if (/(time|hour|open)/.test(q)) {
+        replies.push({ type: 'text', body: 'Mon–Sat: 9:00 AM–1:00 PM and 5:00–8:30 PM. Sunday: 9:00 AM–12:00 PM for urgent care. Emergency care is 24/7.' });
+      } else if (/(fee|cost|insurance|price)/.test(q)) {
+        replies.push({ type: 'text', body: 'General consultation is Rs 500, specialists are Rs 700–900, follow-up is Rs 250. Cash, UPI, cards and cashless insurance are accepted.' });
+      } else {
+        replies.push({ type: 'text', body: GREETINGS.clinic });
+        replies.push({ type: 'buttons', body: '', buttons: [{ id: 'C_BOOK', title: 'Book appointment' }, { id: 'C_TIMINGS', title: 'Timings' }, { id: 'C_FEES', title: 'Fees' }] });
+      }
+      return { replies, system: 'Backend offline — these are local demo replies.' };
+    }
+    if (agent.id === 'recruiter') {
+      const answer = /(ctc|salary|pay)/.test(q)
+        ? 'Current CTC is 3.8 LPA, expected is 7–8 LPA and open to discussion. Notice period is 30 days.'
+        : /(skill|stack)/.test(q)
+          ? 'Python, Django, FastAPI, React, PostgreSQL, Redis, Docker, AWS, and LLM/RAG work with OpenAI and Gemini.'
+          : 'He has 2.5+ years of experience and 15+ delivered projects. Share the role and JD and I will follow up.';
+      replies.push({ type: 'text', body: answer });
+      return { replies, system: 'Backend offline — these are local demo replies.' };
+    }
+    replies.push({ type: 'text', body: /(quote|price|budget)/.test(q)
+      ? 'Share what you want built, a deadline and a budget range, and I will reply with a scope and quote.'
+      : 'I build websites, automation, WhatsApp bots and OCR tools. What are you trying to launch?' });
+    return { replies, system: 'Backend offline — these are local demo replies.' };
+  }
+
+  /* ------------------------------------------------------------------ */
+  async function switchAgent(id) {
+    if (id === activeId) { closePop(); return; }
+    const agent = agentById(id);
+    try {
+      const data = await api('/api/agent', {
+        method: 'POST',
+        body: JSON.stringify({ active: id })
+      });
+      agents = Array.isArray(data.agents) && data.agents.length ? data.agents : agents;
+      activeId = data.active || id;
+      setOnline(true);
+    } catch (err) {
+      activeId = id;
+      setOnline(false);
+    }
+    closePop();
+    renderHeader();
+    resetConversation(false, 'Inbox switched to ' + agent.name + (online ? '' : ' (demo mode)'));
+  }
+
+  async function resetConversation(announce = true, notice = '') {
+    messagesEl.innerHTML = '';
+    demoBooking = null;
+    chipLabels = {};
+    const day = document.createElement('div');
+    day.className = 'day';
+    day.textContent = new Date().toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+    messagesEl.appendChild(day);
+    if (announce) addSystem(agentById(activeId).name + ' is live');
+    else if (notice) addSystem(notice);
+
+    setTyping(true);
+    try {
+      const data = await api('/api/chat', {
+        method: 'POST',
+        body: JSON.stringify({ from: cfg.from, reset: true })
+      });
+      setOnline(true);
+      if (data.agent && data.agent.id !== activeId) {
+        activeId = data.agent.id;
+        renderHeader();
+      }
+      setTyping(false);
+      await playReplies(data.replies);
+    } catch (err) {
+      setTyping(false);
+      setOnline(false);
+      addSystem('Backend offline — showing local demo replies');
+      addBubble('bot', GREETINGS[activeId] || GREETINGS.clinic);
+      addChips([
+        { id: activeId === 'clinic' ? 'C_BOOK' : activeId === 'recruiter' ? 'R_SKILLS' : 'F_SERVICES',
+          title: activeId === 'clinic' ? 'Book appointment' : activeId === 'recruiter' ? 'Skills' : 'Services' }
+      ]);
+    }
+  }
+
+  async function loadAgents() {
+    try {
+      const data = await api('/api/agent');
+      if (Array.isArray(data.agents) && data.agents.length) agents = data.agents;
+      if (data.active) activeId = data.active;
+      setOnline(true);
+    } catch (err) {
+      agents = FALLBACK_AGENTS.slice();
+      setOnline(false);
+    }
+    renderHeader();
+    await resetConversation(false);
+  }
+
+  /* ------------------------------------------------------------------ */
+  function openPop() {
+    renderAgentList();
+    $('#agentPop').hidden = false;
+    $('#toggleAgents').setAttribute('aria-expanded', 'true');
+  }
+
+  function closePop() {
+    $('#agentPop').hidden = true;
+    $('#toggleAgents').setAttribute('aria-expanded', 'false');
+  }
+
+  /* ------------------------------------------------------------------ */
+  // events
+  $('#composer').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const value = input.value;
+    input.value = '';
+    input.style.height = 'auto';
+    send(value, null);
+  });
+
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      $('#composer').requestSubmit();
+    }
+  });
+
+  input.addEventListener('input', () => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 116) + 'px';
+  });
+
+  messagesEl.addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-chip]');
+    if (!chip || busy) return;
+    send('', chip.dataset.chip);
+  });
+
+  $('#toggleAgents').addEventListener('click', () => {
+    if ($('#agentPop').hidden) openPop();
+    else closePop();
+  });
+
+  $('#agentList').addEventListener('click', (event) => {
+    const option = event.target.closest('[data-switch]');
+    if (option) switchAgent(option.dataset.switch);
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!$('#agentPop').hidden && !event.target.closest('#agentPop') && !event.target.closest('#toggleAgents')) {
+      closePop();
+    }
+  });
+
+  $('#resetChat').addEventListener('click', () => resetConversation(true));
+  $('#retry').addEventListener('click', () => loadAgents());
+
+  // settings
+  $('#openSettings').addEventListener('click', () => {
+    $('#apiInput').value = cfg.apiBase || '';
+    $('#fromInput').value = cfg.from;
+    $('#settingsOverlay').hidden = false;
+  });
+  const closeSettings = () => { $('#settingsOverlay').hidden = true; };
+  $('#closeSettings').addEventListener('click', closeSettings);
+  $('#cancelSettings').addEventListener('click', closeSettings);
+  $('#settingsOverlay').addEventListener('mousedown', (event) => {
+    if (event.target === $('#settingsOverlay')) closeSettings();
+  });
+  $('#saveSettings').addEventListener('click', () => {
+    cfg.apiBase = $('#apiInput').value.trim().replace(/\/$/, '');
+    cfg.from = $('#fromInput').value.trim() || cfg.from;
+    saveCfg();
+    closeSettings();
+    renderHeader();
+    loadAgents();
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') { closePop(); closeSettings(); }
+  });
+
+  /* ------------------------------------------------------------------ */
+  loadCfg();
+  renderHeader();
+  loadAgents();
+})();
+</script>
+</body>
+</html>

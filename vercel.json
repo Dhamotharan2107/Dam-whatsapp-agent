@@ -1,0 +1,12 @@
+{
+  "functions": {
+    "api/index.py": { "includeFiles": ["core.py", "knowledge/**"] },
+    "api/chat.py": { "includeFiles": ["core.py", "knowledge/**"] },
+    "api/agent.py": { "includeFiles": ["core.py", "knowledge/**"] },
+    "api/webhook.py": { "includeFiles": ["core.py", "knowledge/**"] }
+  },
+  "rewrites": [
+    { "source": "/builder", "destination": "/workflow-builder.html" },
+    { "source": "/chat", "destination": "/chat-ui.html" }
+  ]
+}

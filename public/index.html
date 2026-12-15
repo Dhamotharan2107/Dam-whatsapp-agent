@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DAM WhatsApp Agent — Dhamotharan N</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #070b12; --panel: #0f1829; --border: #23314a; --border-soft: #1a2740;
+    --text: #eaf0fa; --muted: #8194ad; --muted-2: #5b6c85; --accent: #06d6a0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; font-family: 'Inter', system-ui, sans-serif; color: var(--text);
+    background:
+      radial-gradient(1100px 560px at 80% -10%, rgba(6, 214, 160, .09), transparent 60%),
+      radial-gradient(800px 500px at 0% 110%, rgba(59, 130, 246, .1), transparent 60%),
+      var(--bg);
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; text-decoration: none; }
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 56px 22px 60px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+    color: var(--accent); padding: 6px 11px; border-radius: 999px;
+    border: 1px solid rgba(6, 214, 160, .28); background: rgba(6, 214, 160, .07);
+  }
+  h1 { font-size: clamp(30px, 5vw, 48px); line-height: 1.05; letter-spacing: -.035em; margin: 20px 0 0; max-width: 760px; }
+  h1 span { color: var(--accent); }
+  .lede { font-size: 15px; line-height: 1.65; color: var(--muted); max-width: 620px; margin: 18px 0 0; }
+
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 38px; }
+  .card {
+    display: block; padding: 24px; border-radius: 18px;
+    border: 1px solid var(--border); background: linear-gradient(180deg, rgba(19, 31, 52, .85), rgba(12, 20, 34, .9));
+    transition: .18s ease; position: relative; overflow: hidden;
+  }
+  .card:hover { border-color: rgba(6, 214, 160, .45); transform: translateY(-2px); box-shadow: 0 24px 60px -34px rgba(6, 214, 160, .6); }
+  .card .icon {
+    width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+    background: rgba(6, 214, 160, .1); border: 1px solid rgba(6, 214, 160, .26);
+    color: var(--accent); margin-bottom: 16px;
+  }
+  .card h2 { margin: 0; font-size: 19px; letter-spacing: -.02em; }
+  .card p { margin: 8px 0 18px; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+  .card .go { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--accent); }
+  .card .go svg { width: 14px; height: 14px; }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 34px; }
+  .step { padding: 16px; border-radius: 13px; border: 1px solid var(--border-soft); background: rgba(15, 24, 41, .55); }
+  .step b { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: rgba(6, 214, 160, .12); color: var(--accent); font-size: 11px; margin-bottom: 8px; }
+  .step strong { display: block; font-size: 12.5px; margin-bottom: 4px; }
+  .step span { font-size: 11.5px; color: var(--muted-2); line-height: 1.5; }
+  footer { margin-top: 42px; padding-top: 18px; border-top: 1px solid var(--border-soft); font-size: 11px; color: var(--muted-2); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  footer a { color: var(--muted); }
+  @media (max-width: 760px) {
+    .wrap { padding: 34px 18px 48px; }
+    .cards, .steps { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="eyebrow"><span style="width:6px;height:6px;border-radius:50%;background:#06d6a0"></span> Multi-agent WhatsApp automation</span>
+  <h1>One inbox. <span>Three specialists.</span> One live at a time.</h1>
+  <p class="lede">
+    A node-based workflow studio for routing WhatsApp conversations between a Recruiter,
+    a Freelance and a Clinic agent — plus any custom agent you add. Built on a Vercel
+    Python function with RAG over the profile and clinic knowledge bases, WAGATE delivery
+    and Groq for the replies.
+  </p>
+
+  <div class="cards">
+    <a class="card" href="workflow-builder.html">
+      <div class="icon">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="5" cy="6" r="2.6"/><circle cx="19" cy="6" r="2.6"/><circle cx="12" cy="18" r="2.6"/><path d="M7.3 7.6 10.3 16M16.7 7.6 13.7 16"/></svg>
+      </div>
+      <h2>Workflow builder</h2>
+      <p>Drag nodes, add custom agents, edit names and keywords, and flip the live agent with the demo toggles or a click on a card.</p>
+      <span class="go">Open the builder
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+      </span>
+    </a>
+
+    <a class="card" href="chat-ui.html">
+      <div class="icon">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-3.8-.9L3 21l1.9-4.9A8.4 8.4 0 0 1 3.6 11 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5Z"/></svg>
+      </div>
+      <h2>Live chat demo</h2>
+      <p>Talk to the active agent. Book a clinic appointment, ask about CTC, or request a freelance quote — switch agents mid-conversation.</p>
+      <span class="go">Start chatting
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+      </span>
+    </a>
+  </div>
+
+  <div class="steps">
+    <div class="step"><b>1</b><strong>Clinic is live by default</strong><span>Recruiter and Freelance start paused, matching the demo script.</span></div>
+    <div class="step"><b>2</b><strong>Click a card to switch</strong><span>The inbox hands over instantly; the green path follows the live agent.</span></div>
+    <div class="step"><b>3</b><strong>Open the chat</strong><span>The chat reads the same active agent from the API, so the switch is real.</span></div>
+  </div>
+
+  <footer>
+    <span>Dhamotharan N · AI &amp; Backend Engineer · <a href="https://dhamotharan.in">dhamotharan.in</a></span>
+    <span>Python · FastAPI / Django · Groq · RAG · WhatsApp</span>
+  </footer>
+</div>
+</body>
+</html>

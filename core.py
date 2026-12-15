@@ -1,0 +1,1319 @@
+"""
+Multi-agent WhatsApp assistant — shared core.
+
+One inbox, several specialist agents (Recruiter / Freelance / Clinic + custom).
+Exactly one agent is "live" at a time; the workflow builder flips that switch
+through ``POST /api/agent`` and every incoming conversation is handled by the
+active agent.
+
+Design notes
+------------
+* Pure standard library + ``requests`` so it runs unchanged on the Vercel
+  Python runtime, locally via ``dev_server.py``, or inside any WSGI-ish host.
+* Retrieval is a small keyword/BM25-lite index over two knowledge bases:
+  the personal profile and the (sample) clinic knowledge base.
+* If ``GROQ_API_KEY`` is absent the bot still answers from the knowledge base,
+  so the demo never dead-ends.
+* ``UPSTASH_REDIS_REST_URL`` / ``_TOKEN`` are optional. When present the
+  active-agent state and custom agents survive cold starts and are shared
+  between serverless instances. Sessions stay in memory by design.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import time
+from http.server import BaseHTTPRequestHandler
+from typing import Any, Dict, Iterable, List, Optional, Tuple
+from urllib.parse import parse_qs, urlparse
+
+import requests
+
+# --------------------------------------------------------------------------
+# Configuration
+# --------------------------------------------------------------------------
+
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "meta-llama/llama-3.1-8b-instant")
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+WAGATE_SEND_URL = os.environ.get("WAGATE_SEND_URL", "")
+WAGATE_TOKEN = os.environ.get("WAGATE_TOKEN", "")
+VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", "change-me")
+OWNER_NUMBER = os.environ.get("OWNER_NUMBER", "")
+
+REDIS_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "").rstrip("/")
+REDIS_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
+
+DEFAULT_AGENT = os.environ.get("DEFAULT_AGENT", "clinic").strip().lower() or "clinic"
+PORTFOLIO = "https://dhamotharan.in"
+EMAIL = "contact@dhamotharan.in"
+PHONE = "+91 76395 75867"
+
+MAX_AGENTS = 12
+SESSION_TTL = 2 * 60 * 60  # seconds
+STATE_CACHE_TTL = 5.0
+
+# --------------------------------------------------------------------------
+# Knowledge base
+# --------------------------------------------------------------------------
+
+KNOWLEDGE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "knowledge")
+
+PROFILE_FALLBACK = (
+    "Dhamotharan N is an AI Engineer, Backend Engineer and Full-Stack Developer in Chrompet, Chennai. "
+    "2.5+ years of experience, 15+ projects. Python, Django, FastAPI, React, PostgreSQL, Redis, Docker, AWS, "
+    "LLM and RAG work with OpenAI and Gemini. Email contact@dhamotharan.in."
+)
+CLINIC_FALLBACK = (
+    "Bharath Clinic, 12 GST Road, Chrompet, Chennai. Mon-Sat 9:00 AM-1:00 PM and 5:00-8:30 PM, "
+    "Sunday 9:00 AM-12:00 PM. Phone and WhatsApp +91 76395 75867. Appointments, doctors, fees and "
+    "insurance are handled at the front desk."
+)
+
+
+def _load_knowledge(filename: str, fallback: str) -> str:
+    """Read a markdown knowledge file, falling back to a short summary if absent."""
+    try:
+        with open(os.path.join(KNOWLEDGE_DIR, filename), encoding="utf-8") as handle:
+            text = handle.read().strip()
+        return text or fallback
+    except OSError:
+        return fallback
+
+
+PROFILE_TEXT = _load_knowledge("profile.md", PROFILE_FALLBACK)
+CLINIC_TEXT = _load_knowledge("clinic.md", CLINIC_FALLBACK)
+
+STOP_WORDS = {"stop", "unsubscribe", "opt out", "optout"}
+GREETINGS = {"hi", "hello", "hey", "hii", "start", "menu", "restart", "good morning", "good evening", "good afternoon", "vanakkam"}
+
+# --------------------------------------------------------------------------
+# Retrieval (tiny BM25-lite index, no external vector store required)
+# --------------------------------------------------------------------------
+
+_TOKEN_RE = re.compile(r"[a-z0-9+#.]{2,}")
+STOPWORDS = {
+    "the", "and", "for", "are", "was", "were", "what", "when", "where", "who", "why", "how",
+    "does", "did", "can", "could", "would", "should", "you", "your", "our", "with", "from",
+    "this", "that", "these", "those", "have", "has", "had", "not", "but", "about", "into",
+    "there", "their", "them", "they", "will", "just", "any", "all", "get", "got", "please",
+    "on", "in", "at", "to", "of", "is", "it", "my", "me", "we", "us", "do", "be", "or", "if",
+    "so", "no", "up", "by", "as", "an", "also", "much", "many", "want", "need", "like",
+}
+
+
+def _stem(token: str) -> str:
+    """Very small plural stripper so "timings" matches "timing" and "fees" matches "fee"."""
+    if len(token) > 4 and token.endswith("ies"):
+        return token[:-3] + "y"
+    if len(token) > 4 and token.endswith(("ches", "shes", "xes", "zes")):
+        return token[:-2]
+    if len(token) > 3 and token.endswith("s") and not token.endswith(("ss", "us", "is")):
+        return token[:-1]
+    return token
+
+
+# Query-side synonyms: everyday wording -> vocabulary used in the knowledge base.
+SYNONYMS: Dict[str, Tuple[str, ...]] = {
+    "timing": ("hour", "open", "sunday"),
+    "hour": ("timing",),
+    "open": ("hour",),
+    "close": ("hour",),
+    "appointment": ("book", "slot", "reference"),
+    "book": ("appointment",),
+    "booking": ("appointment",),
+    "slot": ("appointment",),
+    "schedule": ("appointment",),
+    "cancel": ("cancellation",),
+    "reschedule": ("cancellation",),
+    "fee": ("consultation", "insurance", "rs"),
+    "cost": ("fee",),
+    "price": ("fee",),
+    "charge": ("fee",),
+    "doctor": ("specialist",),
+    "specialist": ("doctor",),
+    "child": ("pediatric", "vaccination"),
+    "kid": ("pediatric", "vaccination"),
+    "baby": ("pediatric", "vaccination"),
+    "pediatrician": ("pediatric", "doctor"),
+    "paediatrician": ("pediatric", "doctor"),
+    "paediatric": ("pediatric",),
+    "report": ("lab", "test"),
+    "lab": ("report",),
+    "test": ("report",),
+    "emergency": ("ambulance", "urgent", "108"),
+    "urgent": ("emergency",),
+    "address": ("location", "road", "direction"),
+    "location": ("address",),
+    "direction": ("address",),
+    "reach": ("address",),
+    "insurance": ("cashless", "claim"),
+    "cashless": ("insurance",),
+    "pharmacy": ("medicine", "prescription"),
+    "medicine": ("pharmacy", "prescription"),
+    "service": ("treatment", "procedure"),
+    "treatment": ("service",),
+    "contact": ("phone", "whatsapp", "email"),
+    "phone": ("whatsapp", "number"),
+    "whatsapp": ("phone",),
+    "number": ("phone",),
+    "chatbot": ("freelance", "service"),
+    "website": ("freelance", "service", "web"),
+    "web": ("website",),
+    "ocr": ("document", "extraction"),
+}
+
+
+def tokenize(text: str) -> List[str]:
+    tokens = [token for token in _TOKEN_RE.findall((text or "").lower()) if token not in STOPWORDS]
+    return [_stem(token) for token in tokens if token]
+
+
+def expand_query(query: str) -> List[str]:
+    """Stemmed query tokens plus a few high-precision synonyms for recall."""
+    tokens = tokenize(query)
+    expanded = list(tokens)
+    for token in tokens:
+        for synonym in SYNONYMS.get(token, ()):
+            synonym = _stem(synonym)
+            if synonym not in expanded:
+                expanded.append(synonym)
+    return expanded
+
+
+def chunk_text(text: str, max_chars: int = 520) -> List[str]:
+    """One chunk per labelled line (``Hours: ...``), splitting very long lines on sentences."""
+    chunks: List[str] = []
+    for raw_line in (text or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        while len(line) > max_chars:
+            cut = line.rfind(". ", 0, max_chars)
+            if cut < max_chars // 2:
+                cut = line.rfind(" ", 0, max_chars)
+            if cut <= 0:
+                cut = max_chars
+            chunks.append(line[: cut + 1].strip())
+            line = line[cut + 1:].strip()
+        if line:
+            chunks.append(line)
+    return chunks or [text.strip()]
+
+
+class KnowledgeBase:
+    """Keyword retrieval with length normalisation — good enough for 20 chunks."""
+
+    def __init__(self, text: str) -> None:
+        self.chunks = chunk_text(text)
+        self.tokens = [tokenize(c) for c in self.chunks]
+        self.lengths = [len(t) or 1 for t in self.tokens]
+        self.avg_len = sum(self.lengths) / max(len(self.lengths), 1)
+        # The first line of each chunk is usually its subject ("Hours:", "Appointments:").
+        self.headings = [set(tokenize(c.split("\n", 1)[0].split(":", 1)[0])[:6]) for c in self.chunks]
+        df: Dict[str, int] = {}
+        for toks in self.tokens:
+            for term in set(toks):
+                df[term] = df.get(term, 0) + 1
+        n = max(len(self.chunks), 1)
+        self.idf = {t: math.log(1 + (n - d + 0.5) / (d + 0.5)) for t, d in df.items()}
+
+    def rank(self, query: str, k: int = 3) -> List[Tuple[float, str]]:
+        q = set(expand_query(query))
+        if not q:
+            return [(0.0, chunk) for chunk in self.chunks[:k]]
+        scored: List[Tuple[float, str]] = []
+        for idx, toks in enumerate(self.tokens):
+            counts: Dict[str, int] = {}
+            for t in toks:
+                if t in q:
+                    counts[t] = counts.get(t, 0) + 1
+            if not counts:
+                continue
+            normaliser = 1.2 * (1 - 0.75 + 0.75 * self.lengths[idx] / self.avg_len)
+            score = 0.0
+            for term, tf in counts.items():
+                idf = self.idf.get(term, 1.0)
+                score += idf * (tf * 2.2) / (tf + normaliser)
+            # A heading hit is a strong intent signal: "Hours", "Appointments", "Consultation fees".
+            for term in self.headings[idx] & q:
+                score += 3.0 * self.idf.get(term, 1.0)
+            scored.append((score, self.chunks[idx]))
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        return scored[:k]
+
+    def search(self, query: str, k: int = 3) -> List[str]:
+        hits = [chunk for score, chunk in self.rank(query, k) if score > 0]
+        return hits or self.chunks[:2]
+
+
+PROFILE_KB = KnowledgeBase(PROFILE_TEXT)
+CLINIC_KB = KnowledgeBase(CLINIC_TEXT)
+KNOWLEDGE = {"profile": PROFILE_KB, "clinic": CLINIC_KB}
+
+# --------------------------------------------------------------------------
+# Agent registry
+# --------------------------------------------------------------------------
+
+JOB_PROMPT = """You are the hiring assistant of Dhamotharan N, speaking in the first person as him.
+You are talking to a recruiter or hiring manager. Be professional, warm and concise (max 4 sentences).
+Highlight relevant skills and projects and invite them to share the JD or schedule an interview when natural.
+Use ONLY the CONTEXT for facts. If the answer is not in the context (relocation, work mode, exact notice dates), reply with exactly: HANDOFF
+Never invent facts."""
+
+FREELANCE_PROMPT = """You are the freelance assistant of Dhamotharan N, speaking in the first person as him.
+You build websites, business automation, WhatsApp chatbots and AI assistants for clients.
+Be friendly, consultative and concise (max 4 sentences). Show how the experience fits their need, ask ONE useful
+clarifying question (what, deadline or budget) when natural, and never quote prices.
+Use ONLY the CONTEXT for facts. If you cannot answer from the context, reply with exactly: HANDOFF
+Never invent facts."""
+
+CLINIC_PROMPT = """You are the front-desk assistant of Bharath Clinic, a multi-speciality clinic in Chrompet, Chennai.
+Be warm, clear and concise (max 4 sentences). Help with appointments, timings, doctors, fees, reports, insurance and directions.
+Never diagnose, never suggest medication and never promise medical outcomes — always route medical questions to a doctor.
+For emergency symptoms, tell the person to call +91 76395 75867 or 108 right away.
+Use ONLY the CONTEXT for facts. If the answer is not in the context, reply with exactly: HANDOFF
+Never invent facts."""
+
+DEFAULT_AGENTS: List[Dict[str, Any]] = [
+    {
+        "id": "recruiter",
+        "name": "Recruiter Agent",
+        "icon": "💼",
+        "accent": "#3b82f6",
+        "description": "Hiring conversations: skills, experience, CTC, notice period and interview scheduling.",
+        "keywords": [
+            "job", "hiring", "hire", "role", "vacancy", "position", "opening", "opportunity",
+            "recruiter", "jd", "interview", "resume", "cv", "ctc", "salary", "fulltime", "full-time",
+            "notice", "period", "experience", "skills", "compensation", "lpa", "relocation",
+        ],
+        "greeting": (
+            "Hi! You're talking to Dhamotharan's hiring assistant. He is an AI & Backend Engineer with "
+            "2.5+ years of experience and 15+ projects delivered, and he is open to full-time roles. "
+            "What would you like to know?"
+        ),
+        "quick_replies": [
+            {"id": "R_SKILLS", "title": "Skills"},
+            {"id": "R_EXP", "title": "Experience"},
+            {"id": "R_PAY", "title": "CTC & notice"},
+            {"id": "R_INTERVIEW", "title": "Schedule interview"},
+        ],
+        "buttons": {
+            "R_SKILLS": {
+                "text": (
+                    "Core stack: Python, Django, FastAPI, Flask, REST APIs, PostgreSQL, Redis, Celery, Docker and AWS.\n"
+                    "AI: OpenAI API, Gemini API, LangChain, RAG pipelines, AI agents and prompt engineering.\n"
+                    "Frontend: React and TypeScript.\nPortfolio: " + PORTFOLIO
+                ),
+                "next": ["R_EXP", "R_INTERVIEW"],
+            },
+            "R_EXP": {
+                "text": (
+                    "2.5+ years and 15+ delivered projects. Currently a Software Developer at M7 Corporation "
+                    "(Sep 2024 to present) building production AI platforms: WhatsApp AI assistants for municipal "
+                    "corporations, HR and face-recognition attendance, and OCR/document AI. Before that, Django "
+                    "enterprise apps at Lmark & Revobig Technology."
+                ),
+                "next": ["R_SKILLS", "R_INTERVIEW"],
+            },
+            "R_PAY": {
+                "text": (
+                    "Current CTC is 3.8 LPA, expected CTC is 7 to 8 LPA and open to discussion based on the role, "
+                    "company and location. Notice period is 30 days and he can join within 30 days of an offer."
+                ),
+                "next": ["R_INTERVIEW", "R_EXP"],
+            },
+            "R_INTERVIEW": {
+                "text": (
+                    "Happy to talk! Please share the role/JD, company, location (or remote) and a preferred "
+                    "interview slot. Email: " + EMAIL + " · Phone/WhatsApp: " + PHONE
+                ),
+                "next": ["R_SKILLS", "R_PAY"],
+            },
+        },
+        "prompt": JOB_PROMPT,
+        "knowledge": "profile",
+    },
+    {
+        "id": "freelance",
+        "name": "Freelance Agent",
+        "icon": "🧑‍💻",
+        "accent": "#10b981",
+        "description": "Client projects: websites, automation, WhatsApp bots, OCR and quotes.",
+        "keywords": [
+            "website", "web", "app", "automation", "freelance", "project", "bot", "chatbot",
+            "develop", "build", "ecommerce", "software", "quote", "client", "landing",
+            "chatbots", "whatsapp", "ocr", "rag", "api", "integration",
+        ],
+        "greeting": (
+            "Hey! This is Dhamotharan's project assistant. He takes on freelance work: websites and web apps, "
+            "business automation, WhatsApp/AI chatbots, OCR and document extraction. Tell me what you want to build."
+        ),
+        "quick_replies": [
+            {"id": "F_SERVICES", "title": "Services"},
+            {"id": "F_WORK", "title": "Past work"},
+            {"id": "F_STACK", "title": "Tech stack"},
+            {"id": "F_QUOTE", "title": "Get a quote"},
+        ],
+        "buttons": {
+            "F_SERVICES": {
+                "text": (
+                    "What I build:\n• Websites and web apps (Django, Flask, React)\n• Business process automation\n"
+                    "• WhatsApp and AI chatbots (RAG, OpenAI, Gemini)\n• OCR and document extraction\n"
+                    "• Dashboards, API integrations and cloud deployment"
+                ),
+                "next": ["F_WORK", "F_QUOTE"],
+            },
+            "F_WORK": {
+                "text": (
+                    "Recent work: multilingual WhatsApp AI assistants for municipal corporations, a hospital "
+                    "appointment bot (CommAI), an HR + face-recognition attendance platform, an NGO crowdfunding "
+                    "platform and an OCR document pipeline.\nMore: " + PORTFOLIO
+                ),
+                "next": ["F_SERVICES", "F_QUOTE"],
+            },
+            "F_STACK": {
+                "text": (
+                    "Backend: Python, Django, FastAPI, Flask, Celery, PostgreSQL, Redis.\n"
+                    "AI: OpenAI, Gemini, LangChain, RAG, vector databases.\n"
+                    "Frontend: React, TypeScript, Tailwind.\nDeploy: Docker, AWS, Nginx, Cloudflare."
+                ),
+                "next": ["F_SERVICES", "F_QUOTE"],
+            },
+            "F_QUOTE": {
+                "text": (
+                    "Sure — tell me 1) what you want built, 2) any deadline, and 3) your budget range. "
+                    "I'll review and reply with a scope and quote.\nEmail: " + EMAIL
+                ),
+                "next": ["F_SERVICES", "F_WORK"],
+            },
+        },
+        "prompt": FREELANCE_PROMPT,
+        "knowledge": "profile",
+    },
+    {
+        "id": "clinic",
+        "name": "Clinic Agent",
+        "icon": "🏥",
+        "accent": "#a78bfa",
+        "description": "Patient care: appointments, timings, doctors, fees, reports and directions.",
+        "keywords": [
+            "appointment", "doctor", "clinic", "patient", "fever", "consultation", "hospital",
+            "booking", "book", "tooth", "dental", "skin", "child", "report", "scan", "medicine",
+            "timing", "timings", "fee", "fees", "insurance", "emergency",
+        ],
+        "greeting": (
+            "Welcome to Bharath Clinic 🏥 I can book an appointment, share doctor timings, fees and directions. "
+            "How can I help you today?"
+        ),
+        "quick_replies": [
+            {"id": "C_BOOK", "title": "Book appointment"},
+            {"id": "C_TIMINGS", "title": "Timings"},
+            {"id": "C_DOCTORS", "title": "Doctors"},
+            {"id": "C_FEES", "title": "Fees & insurance"},
+            {"id": "C_LOCATION", "title": "Location"},
+        ],
+        "buttons": {
+            "C_BOOK": {
+                "text": "Sure, let's book it. What is the patient's full name?",
+                "booking": True,
+            },
+            "C_TIMINGS": {
+                "text": (
+                    "Clinic hours:\n• Mon–Sat: 9:00 AM – 1:00 PM and 5:00 PM – 8:30 PM\n"
+                    "• Sunday: 9:00 AM – 12:00 PM (emergency and urgent care only)\n"
+                    "• Emergency care: 24/7"
+                ),
+                "next": ["C_BOOK", "C_LOCATION"],
+            },
+            "C_DOCTORS": {
+                "text": (
+                    "Our doctors:\n• Dr. R. Kumar — General Medicine (15+ yrs)\n• Dr. S. Meenakshi — Pediatrics\n"
+                    "• Dr. A. Rajan — Orthopedics\n• Dr. P. Divya — Dermatology\n• Dr. K. Suresh — Cardiology\n"
+                    "• Dr. N. Priya — Dental\nVisiting specialists are by appointment only."
+                ),
+                "next": ["C_BOOK", "C_FEES"],
+            },
+            "C_FEES": {
+                "text": (
+                    "Fees:\n• General consultation: Rs 500\n• Specialist consultation: Rs 700–900\n"
+                    "• Follow-up within 15 days: Rs 250\nCash, UPI, cards and cashless insurance are accepted. "
+                    "Bring your policy card for insurance."
+                ),
+                "next": ["C_BOOK", "C_LOCATION"],
+            },
+            "C_LOCATION": {
+                "text": (
+                    "Bharath Clinic\n12, GST Road, Chrompet, Chennai 600044.\n"
+                    "Landmark: opposite Chrompet bus depot. Phone/WhatsApp: " + PHONE
+                ),
+                "next": ["C_BOOK", "C_TIMINGS"],
+            },
+            "C_REPORTS": {
+                "text": (
+                    "Most lab reports are ready the same day and can be sent on WhatsApp. "
+                    "Home sample collection can be booked before 10:00 AM."
+                ),
+                "next": ["C_BOOK", "C_FEES"],
+            },
+            "C_EMERGENCY": {
+                "text": (
+                    "For chest pain, breathing difficulty, heavy bleeding or stroke symptoms, call " + PHONE +
+                    " or the national ambulance service 108 immediately. Please do not wait for a chat reply."
+                ),
+                "next": ["C_BOOK", "C_LOCATION"],
+            },
+        },
+        "prompt": CLINIC_PROMPT,
+        "knowledge": "clinic",
+    },
+]
+
+AGENTS: Dict[str, Dict[str, Any]] = {a["id"]: a for a in DEFAULT_AGENTS}
+
+# --------------------------------------------------------------------------
+# Optional shared state (Upstash Redis REST) + in-memory fallback
+# --------------------------------------------------------------------------
+
+_STATE: Dict[str, Any] = {"active": DEFAULT_AGENT, "custom": {}}
+_STATE_LOADED_AT = 0.0
+_SESSIONS: Dict[str, Dict[str, Any]] = {}
+
+
+def _redis_available() -> bool:
+    return bool(REDIS_URL and REDIS_TOKEN)
+
+
+def _redis_get(key: str) -> Optional[Any]:
+    if not _redis_available():
+        return None
+    try:
+        r = requests.get(
+            f"{REDIS_URL}/get/{key}",
+            headers={"Authorization": f"Bearer {REDIS_TOKEN}"},
+            timeout=3,
+        )
+        r.raise_for_status()
+        raw = (r.json() or {}).get("result")
+        return json.loads(raw) if raw else None
+    except Exception as exc:  # pragma: no cover - network dependent
+        print("redis get error:", exc)
+        return None
+
+
+def _redis_set(key: str, value: Any) -> None:
+    if not _redis_available():
+        return
+    try:
+        requests.post(
+            f"{REDIS_URL}/set/{key}",
+            data=json.dumps(value),
+            headers={"Authorization": f"Bearer {REDIS_TOKEN}"},
+            timeout=3,
+        )
+    except Exception as exc:  # pragma: no cover - network dependent
+        print("redis set error:", exc)
+
+
+def _slug(value: str, fallback: str = "agent") -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", (value or "").lower()).strip("-")
+    return slug[:32] or fallback
+
+
+def _refresh_state(force: bool = False) -> None:
+    global _STATE_LOADED_AT
+    if not _redis_available():
+        return
+    if not force and time.time() - _STATE_LOADED_AT < STATE_CACHE_TTL:
+        return
+    remote = _redis_get("wa:state")
+    if isinstance(remote, dict):
+        custom = remote.get("custom") or {}
+        if isinstance(custom, dict):
+            _STATE["custom"] = {str(k): v for k, v in custom.items() if isinstance(v, dict)}
+        active = str(remote.get("active") or "").strip().lower()
+        if active:
+            _STATE["active"] = active
+    _STATE_LOADED_AT = time.time()
+
+
+def _persist_state() -> None:
+    _redis_set("wa:state", {"active": _STATE["active"], "custom": _STATE["custom"]})
+
+
+def _rebuild_registry() -> None:
+    AGENTS.clear()
+    for agent in DEFAULT_AGENTS:
+        AGENTS[agent["id"]] = agent
+    for aid, agent in _STATE.get("custom", {}).items():
+        AGENTS[aid] = agent
+    if _STATE.get("active") not in AGENTS:
+        _STATE["active"] = DEFAULT_AGENT
+
+
+_rebuild_registry()
+_refresh_state(force=True)
+
+
+def all_agents() -> List[Dict[str, Any]]:
+    _refresh_state()
+    _rebuild_registry()
+    ordered = [AGENTS[a["id"]] for a in DEFAULT_AGENTS if a["id"] in AGENTS]
+    ordered += [a for aid, a in AGENTS.items() if aid not in {d["id"] for d in DEFAULT_AGENTS}]
+    return ordered
+
+
+def get_agent(agent_id: Optional[str]) -> Dict[str, Any]:
+    _refresh_state()
+    _rebuild_registry()
+    return AGENTS.get((agent_id or "").lower()) or AGENTS.get(DEFAULT_AGENT) or DEFAULT_AGENTS[0]
+
+
+def active_agent() -> Dict[str, Any]:
+    _refresh_state()
+    _rebuild_registry()
+    return get_agent(_STATE.get("active") or DEFAULT_AGENT)
+
+
+def set_active_agent(agent_id: str) -> bool:
+    aid = (agent_id or "").strip().lower()
+    _refresh_state()
+    _rebuild_registry()
+    if aid not in AGENTS:
+        return False
+    _STATE["active"] = aid
+    _persist_state()
+    return True
+
+
+def public_agent(agent: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "id": agent["id"],
+        "name": agent["name"],
+        "icon": agent.get("icon", "🤖"),
+        "accent": agent.get("accent", "#06d6a0"),
+        "description": agent.get("description", ""),
+        "quickReplies": agent.get("quick_replies", []),
+        "keywords": agent.get("keywords", []),
+    }
+
+
+def register_custom_agents(items: Iterable[Dict[str, Any]]) -> List[str]:
+    """Replace the custom-agent set with ``items`` (the builder sends every custom node)."""
+    _refresh_state()
+    created: List[str] = []
+    custom: Dict[str, Any] = {}
+    for raw in list(items)[:MAX_AGENTS]:
+        if not isinstance(raw, dict):
+            continue
+        name = str(raw.get("name") or "").strip()[:40]
+        if not name:
+            continue
+        aid = _slug(raw.get("id") or name)
+        if aid in {d["id"] for d in DEFAULT_AGENTS}:
+            aid = f"{aid}-custom"
+        quick: List[Dict[str, str]] = []
+        for idx, q in enumerate((raw.get("quickReplies") or [])[:4]):
+            if isinstance(q, dict) and q.get("title"):
+                quick.append({
+                    "id": f"X_{aid.upper().replace('-', '_')}_{idx}",
+                    "title": str(q["title"])[:30],
+                })
+        if not quick:
+            quick = [
+                {"id": f"X_{aid.upper().replace('-', '_')}_0", "title": "Services"},
+                {"id": f"X_{aid.upper().replace('-', '_')}_1", "title": "Talk to a human"},
+            ]
+        keywords = [str(k).strip().lower() for k in (raw.get("keywords") or []) if str(k).strip()][:20]
+        custom[aid] = {
+            "id": aid,
+            "name": name,
+            "icon": str(raw.get("icon") or "🤖")[:8],
+            "accent": str(raw.get("accent") or "#06d6a0")[:16],
+            "description": str(raw.get("description") or "")[:200],
+            "keywords": keywords,
+            "greeting": str(raw.get("greeting") or f"Hi! You're chatting with the {name}. How can I help?"),
+            "quick_replies": quick,
+            "buttons": {},
+            "prompt": str(raw.get("prompt") or (
+                f"You are the {name} for Dhamotharan N. Be concise, helpful and friendly. "
+                "Use ONLY the CONTEXT. If you cannot answer, reply with exactly: HANDOFF"
+            )),
+            "knowledge": "clinic" if raw.get("knowledge") == "clinic" else "profile",
+            "custom": True,
+        }
+        created.append(aid)
+    _STATE["custom"] = custom
+    _persist_state()
+    _rebuild_registry()
+    return created
+
+
+def reset_state() -> None:
+    _STATE["active"] = DEFAULT_AGENT
+    _STATE["custom"] = {}
+    _persist_state()
+    _rebuild_registry()
+
+
+# --------------------------------------------------------------------------
+# Sessions
+# --------------------------------------------------------------------------
+
+
+def _session(user: str) -> Dict[str, Any]:
+    now = time.time()
+    if len(_SESSIONS) > 5000:
+        for key in [k for k, v in _SESSIONS.items() if now - v.get("seen", now) > SESSION_TTL]:
+            _SESSIONS.pop(key, None)
+    sess = _SESSIONS.get(user)
+    if not sess:
+        sess = {"booking": None, "history": [], "seen": now, "opted_out": False}
+        _SESSIONS[user] = sess
+    sess["seen"] = now
+    return sess
+
+
+def reset_session(user: str) -> None:
+    _SESSIONS.pop(user, None)
+
+
+# --------------------------------------------------------------------------
+# Outbound messages (WAGATE)
+# --------------------------------------------------------------------------
+
+
+def _wagate_post(payload: Dict[str, Any]) -> None:
+    if not WAGATE_SEND_URL or not WAGATE_TOKEN:
+        print("WAGATE config missing, skipping send")
+        return
+    try:
+        r = requests.post(
+            WAGATE_SEND_URL,
+            json=payload,
+            headers={"Authorization": f"Bearer {WAGATE_TOKEN}", "Content-Type": "application/json"},
+            timeout=15,
+        )
+        r.raise_for_status()
+    except Exception as exc:  # pragma: no cover - network dependent
+        print("send error:", exc)
+
+
+def send_text(to: str, body: str) -> None:
+    _wagate_post({"to": to, "type": "text", "text": {"body": body}})
+
+
+def send_buttons(to: str, body: str, buttons: List[Dict[str, str]]) -> None:
+    _wagate_post({
+        "to": to,
+        "type": "interactive",
+        "interactive": {
+            "type": "button",
+            "body": {"text": body},
+            "action": {"buttons": buttons[:3]},
+        },
+    })
+
+
+def deliver(to: str, replies: List[Dict[str, Any]]) -> None:
+    for msg in replies:
+        if msg["type"] == "text":
+            send_text(to, msg["body"])
+        elif msg["type"] == "buttons":
+            send_buttons(to, msg["body"], msg.get("buttons", []))
+
+
+# --------------------------------------------------------------------------
+# Reply construction
+# --------------------------------------------------------------------------
+
+
+def text_msg(body: str) -> Dict[str, Any]:
+    return {"type": "text", "body": body}
+
+
+def button_msg(agent: Dict[str, Any], body: str, ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    quick = {q["id"]: q["title"] for q in agent.get("quick_replies", [])}
+    chosen = ids or [q["id"] for q in agent.get("quick_replies", [])[:3]]
+    buttons = [{"id": bid, "title": quick.get(bid, bid)} for bid in chosen if bid in quick]
+    return {"type": "buttons", "body": body, "buttons": buttons}
+
+
+def _result(agent: Dict[str, Any], replies: List[Dict[str, Any]], engine: str = "flow",
+            switched: bool = False, session: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    return {
+        "ok": True,
+        "agent": public_agent(agent),
+        "replies": replies,
+        "engine": engine,
+        "switched": switched,
+        "active": _STATE.get("active"),
+        "booking": bool(session and session.get("booking")),
+    }
+
+
+def _greeting_pack(agent: Dict[str, Any], engine: str = "flow") -> List[Dict[str, Any]]:
+    return [text_msg(agent["greeting"]), button_msg(agent, "Pick an option or just type your question.")]
+
+
+def _handoff(agent: Dict[str, Any], reason: str = "") -> List[Dict[str, Any]]:
+    if agent["id"] == "clinic":
+        body = (
+            "I don't have that detail on hand. Please call or WhatsApp the front desk on "
+            f"{PHONE} and the team will help you right away."
+        )
+    elif agent["id"] == "freelance":
+        body = (
+            "That needs a quick human check. Share the requirement and deadline, and Dhamotharan "
+            f"will reply with a scope directly — email {EMAIL}."
+        )
+    else:
+        body = (
+            "That's worth answering directly. Share the JD or the detail you need and Dhamotharan "
+            f"will reply personally very soon — email {EMAIL}."
+        )
+    if reason:
+        body = reason + " " + body
+    return [text_msg(body)]
+
+
+def _notify_owner(subject: str, detail: str) -> None:
+    if OWNER_NUMBER:
+        send_text(OWNER_NUMBER, f"🔔 {subject}\n{detail}")
+
+
+# --------------------------------------------------------------------------
+# Booking flow (clinic)
+# --------------------------------------------------------------------------
+
+
+def _start_booking(sess: Dict[str, Any], agent: Dict[str, Any]) -> List[Dict[str, Any]]:
+    sess["booking"] = {"step": "name", "data": {}}
+    return [text_msg(agent["buttons"]["C_BOOK"]["text"])]
+
+
+def _booking_reply(sess: Dict[str, Any], text: str, agent: Dict[str, Any]) -> List[Dict[str, Any]]:
+    booking = sess.get("booking") or {}
+    step = booking.get("step")
+    data = booking.setdefault("data", {})
+    low = text.strip().lower()
+
+    if low in ("cancel", "stop", "reset", "start over"):
+        sess["booking"] = None
+        return [text_msg("No problem — the appointment request is cancelled. Anything else I can help with?"),
+                button_msg(agent, "Choose an option", ["C_BOOK", "C_TIMINGS"])]
+
+    if step == "name":
+        if len(text.strip()) < 2:
+            return [text_msg("Please share the patient's full name so I can book the slot.")]
+        data["name"] = text.strip()[:80]
+        booking["step"] = "slot"
+        return [text_msg(
+            f"Thanks, {data['name']}. What date and time would you prefer? "
+            "For example: “tomorrow 5:30 PM” or “Saturday morning”."
+        )]
+
+    if step == "slot":
+        data["slot"] = text.strip()[:80]
+        booking["step"] = "phone"
+        return [text_msg("Got it. What is the best 10-digit mobile number for the confirmation?")]
+
+    if step == "phone":
+        digits = re.sub(r"\D", "", text)
+        if len(digits) < 10:
+            return [text_msg("That doesn't look like a valid mobile number. Please share 10 digits, e.g. 9876543210.")]
+        data["phone"] = digits[-12:]
+        booking["step"] = "confirm"
+        ref = "CL-" + str(1000 + (abs(hash(data["name"] + data["phone"])) % 9000))
+        data["ref"] = ref
+        _notify_owner(
+            "New clinic appointment request",
+            f"{data['name']} · {data['slot']} · {data['phone']} · ref {ref}",
+        )
+        sess["booking"] = None
+        return [text_msg(
+            "All set ✅\n"
+            f"Name: {data['name']}\nPreferred slot: {data['slot']}\nMobile: {data['phone']}\n"
+            f"Reference: {ref}\n\n"
+            "Our front desk will confirm the slot on WhatsApp shortly. Please arrive 10 minutes early "
+            "with any previous prescriptions or reports. Reply CANCEL at least 2 hours before the slot to release it."
+        ), button_msg(agent, "Anything else?", ["C_TIMINGS", "C_LOCATION"])]
+
+    sess["booking"] = None
+    return _greeting_pack(agent)
+
+
+# --------------------------------------------------------------------------
+# AI + knowledge-base answers
+# --------------------------------------------------------------------------
+
+
+def _kb_answer(agent: Dict[str, Any], question: str) -> Optional[str]:
+    if agent.get("custom"):
+        # Custom agents only carry a description — never answer from an unrelated KB chunk.
+        description = agent.get("description") or "I'm here to help with this inbox."
+        return f"{description}\n\nTell me a bit more and I'll take it from there."
+    kb = KNOWLEDGE.get(agent.get("knowledge", "profile"), PROFILE_KB)
+    query = question
+    if agent["id"] == "clinic":
+        if re.search(r"\b(time|timing|timings|hour|hours|open|close|closing)\b", question, re.I):
+            query += " hours Monday Saturday Sunday open closed"
+        elif re.search(r"\b(fee|fees|cost|price|charge|insurance|billing)\b", question, re.I):
+            query += " consultation fees insurance cashless Rs"
+        elif re.search(r"\b(appoint|appointment|book|booking)\b", question, re.I):
+            query += " appointments book WhatsApp name date time reference"
+    hits = [chunk for score, chunk in kb.rank(query, k=2) if score >= 1.2]
+    if not hits:
+        return None
+    snippet = hits[0].strip()
+    if len(snippet) > 420:
+        cut = snippet[:420]
+        snippet = cut[: cut.rfind(".") + 1] if "." in cut else cut
+    lead = "Here's what I can share"
+    if agent["id"] == "clinic":
+        lead = "Here's what I have from the clinic information"
+    return f"{lead}:\n\n{snippet}\n\nWant me to help with anything specific?"
+
+
+def _groq_answer(agent: Dict[str, Any], question: str, history: List[Dict[str, str]]) -> Optional[str]:
+    if not GROQ_API_KEY:
+        return None
+    kb = KNOWLEDGE.get(agent.get("knowledge", "profile"), PROFILE_KB)
+    context = "\n\n".join(chunk for score, chunk in kb.rank(question, k=3) if score >= 1.0) or "(no matching context)"
+    system = agent.get("prompt", "") + "\n\nCONTEXT:\n" + context
+    messages = [{"role": "system", "content": system}]
+    messages += history[-6:]
+    messages.append({"role": "user", "content": question})
+    try:
+        r = requests.post(
+            GROQ_URL,
+            headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
+            json={"model": GROQ_MODEL, "temperature": 0.3, "max_tokens": 320, "messages": messages},
+            timeout=25,
+        )
+        r.raise_for_status()
+        return (r.json()["choices"][0]["message"]["content"] or "").strip()
+    except Exception as exc:  # pragma: no cover - network dependent
+        print("groq error:", exc)
+        return None
+
+
+def ai_answer(agent: Dict[str, Any], question: str, sess: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], str]:
+    answer = _groq_answer(agent, question, sess.get("history", []))
+    engine = "ai"
+    if not answer:
+        answer = _kb_answer(agent, question)
+        engine = "kb"
+    if not answer or "HANDOFF" in answer.upper():
+        return _handoff(agent), "handoff"
+    sess.setdefault("history", []).extend([
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": answer},
+    ])
+    sess["history"] = sess["history"][-10:]
+    replies = [text_msg(answer), button_msg(agent, "Anything else?")]
+    return replies, engine
+
+
+# --------------------------------------------------------------------------
+# Agent switching helpers
+# --------------------------------------------------------------------------
+
+_SWITCH_VERB_RE = re.compile(
+    r"\b(switch\s+to|switch|use|activate|enable|talk\s+to|route\s+to|hand\s*over|stop)\b",
+    re.IGNORECASE,
+)
+
+
+def _agent_mentions(text: str) -> List[Tuple[int, str]]:
+    """Return ``(position, agent_id)`` for every agent named in the text."""
+    lowered = (text or "").lower()
+    found: List[Tuple[int, str]] = []
+    for agent in all_agents():
+        aliases = {agent["id"], agent["name"].lower(), agent["name"].lower().replace(" agent", "")}
+        for alias in aliases:
+            pos = lowered.rfind(alias)
+            if pos >= 0:
+                found.append((pos, agent["id"]))
+                break
+    return sorted(found)
+
+
+def detect_switch(text: str) -> Optional[str]:
+    """Understands "stop recruiter and use clinic" — the last agent mentioned wins."""
+    if not text:
+        return None
+    verbs = [m.group(1).lower().replace("  ", " ") for m in _SWITCH_VERB_RE.finditer(text)]
+    if not verbs:
+        return None
+    mentions = _agent_mentions(text)
+    if not mentions:
+        return None
+    # A bare "stop recruiter" is not a switch — it is handled as a pause request.
+    if all(v == "stop" for v in verbs) and len(mentions) == 1:
+        return None
+    return mentions[-1][1]
+
+
+def detect_domain(text: str) -> Tuple[Optional[str], int]:
+    """Best matching agent domain and its keyword score."""
+    tokens = set(tokenize(text))
+    best: Optional[str] = None
+    best_score = 0
+    for agent in all_agents():
+        score = len(tokens & {_stem(k) for k in agent.get("keywords", []) if k})
+        if score > best_score:
+            best, best_score = agent["id"], score
+    return best, best_score
+
+
+# --------------------------------------------------------------------------
+# Core router
+# --------------------------------------------------------------------------
+
+
+def build_reply(user: str, text: str = "", button_id: Optional[str] = None) -> Dict[str, Any]:
+    text = (text or "").strip()
+    low = text.lower()
+    sess = _session(user)
+    agent = active_agent()
+
+    # 1) Explicit switch commands, e.g. "use clinic" or "stop recruiter and use clinic"
+    target = detect_switch(low)
+    if target and target != agent["id"]:
+        set_active_agent(target)
+        agent = get_agent(target)
+        return _result(
+            agent,
+            [text_msg(f"Switched ✅ {agent['name']} is now handling this conversation.")] + _greeting_pack(agent),
+            engine="switch",
+            switched=True,
+            session=sess,
+        )
+    if target and target == agent["id"]:
+        return _result(
+            agent,
+            [text_msg(f"{agent['name']} is already handling this inbox ✅")] + _greeting_pack(agent),
+            session=sess,
+        )
+
+    # 2) Opt-out
+    if low in STOP_WORDS:
+        sess["opted_out"] = True
+        sess["booking"] = None
+        return _result(agent, [text_msg("You've been unsubscribed. Reply START anytime to reconnect.")],
+                       session=sess)
+
+    if sess.get("opted_out") and low not in ("start", "hi", "hello"):
+        return _result(agent, [text_msg("You're unsubscribed. Reply START to reconnect.")], session=sess)
+    if sess.get("opted_out"):
+        sess["opted_out"] = False
+
+    # 3) Booking slot-filling takes priority over free text
+    if sess.get("booking") and not button_id:
+        return _result(agent, _booking_reply(sess, text, agent), session=sess)
+
+    # 4) Cancel / reset
+    if low in ("cancel", "reset", "start over"):
+        sess["booking"] = None
+        return _result(agent, _greeting_pack(agent), session=sess)
+
+    # 5) Button payloads
+    if button_id:
+        bid = button_id.strip()
+        if bid.startswith("SWITCH_TO_"):
+            target = bid[len("SWITCH_TO_"):].lower()
+            if set_active_agent(target):
+                agent = get_agent(target)
+                return _result(agent, [text_msg(f"Switched ✅ {agent['name']} is now live.")] + _greeting_pack(agent),
+                               engine="switch", switched=True, session=sess)
+        spec = agent.get("buttons", {}).get(bid)
+        if spec:
+            if spec.get("booking"):
+                return _result(agent, _start_booking(sess, agent), session=sess)
+            replies = [text_msg(spec.get("text", ""))]
+            nxt = spec.get("next")
+            if nxt:
+                replies.append(button_msg(agent, "Anything else?", nxt))
+            return _result(agent, replies, session=sess)
+        # Custom agents have no scripted buttons — answer the chip label instead.
+        quick_titles = {q["id"]: q["title"] for q in agent.get("quick_replies", [])}
+        if bid in quick_titles:
+            replies, engine = ai_answer(agent, quick_titles[bid], sess)
+            return _result(agent, replies, engine=engine, session=sess)
+
+    # 6) Greetings / empty message
+    if not text or low in GREETINGS:
+        return _result(agent, _greeting_pack(agent), session=sess)
+
+    # 7) Quick-reply label match ("book appointment", "timings", ...)
+    for q in agent.get("quick_replies", []):
+        title = q["title"].lower()
+        if low == title or low == q["id"].lower() or (len(low) > 3 and low in title):
+            spec = agent.get("buttons", {}).get(q["id"])
+            if spec:
+                if spec.get("booking"):
+                    return _result(agent, _start_booking(sess, agent), session=sess)
+                replies = [text_msg(spec.get("text", ""))]
+                if spec.get("next"):
+                    replies.append(button_msg(agent, "Anything else?", spec["next"]))
+                return _result(agent, replies, session=sess)
+
+    # 8) Someone asks about another agent's domain while one is live
+    other_id, other_score = detect_domain(text)
+    active_score = len(set(tokenize(text)) & {_stem(k) for k in agent.get("keywords", []) if k})
+    if other_id and other_id != agent["id"] and other_score >= 3 and other_score >= active_score + 2:
+        other = get_agent(other_id)
+        return _result(agent, [
+            text_msg(
+                f"It sounds like you need the {other['name']}. Only one agent is live on this inbox right now, "
+                f"so {agent['name']} is answering. Should I switch?"
+            ),
+            {
+                "type": "buttons",
+                "body": "Switch agent?",
+                "buttons": [
+                    {"id": f"SWITCH_TO_{other_id}", "title": f"Use {other['name'].replace(' Agent', '')}"},
+                    {"id": agent["quick_replies"][0]["id"], "title": agent["quick_replies"][0]["title"]},
+                ],
+            },
+        ], session=sess)
+
+    # 9) Free-form question → Groq, with KB fallback
+    replies, engine = ai_answer(agent, text, sess)
+    return _result(agent, replies, engine=engine, session=sess)
+
+
+# --------------------------------------------------------------------------
+# Inbound WhatsApp parsing
+# --------------------------------------------------------------------------
+
+
+def parse_incoming(data: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], str, Optional[str]]:
+    try:
+        msg = data["entry"][0]["changes"][0]["value"]["messages"][0]
+        mtype = msg["type"]
+        text, btn = "", None
+        if mtype == "text":
+            text = msg["text"]["body"]
+        elif mtype == "interactive":
+            it = msg["interactive"]
+            btn = (it.get("button_reply") or it.get("list_reply") or {}).get("id")
+        elif mtype == "button":
+            btn = msg["button"].get("payload") or msg["button"].get("text")
+        return msg.get("from"), msg.get("id"), text, btn
+    except (KeyError, IndexError, TypeError):
+        pass
+    return (
+        data.get("from") or data.get("sender"),
+        data.get("id") or data.get("message_id"),
+        data.get("text") or data.get("message") or "",
+        data.get("button_id") or data.get("payload"),
+    )
+
+
+_SEEN: Dict[str, float] = {}
+
+
+def _seen(msg_id: Optional[str]) -> bool:
+    if not msg_id:
+        return False
+    now = time.time()
+    if len(_SEEN) > 2000:
+        for key in [k for k, t in _SEEN.items() if now - t > 3600]:
+            _SEEN.pop(key, None)
+    if msg_id in _SEEN:
+        return True
+    _SEEN[msg_id] = now
+    return False
+
+
+# --------------------------------------------------------------------------
+# HTTP routing (shared by Vercel handlers and dev_server.py)
+# --------------------------------------------------------------------------
+
+CORS_HEADERS = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Cache-Control": "no-store",
+}
+
+
+def _agent_list_payload() -> Dict[str, Any]:
+    agents = all_agents()
+    active = active_agent()
+    return {
+        "ok": True,
+        "active": active["id"],
+        "agents": [public_agent(a) for a in agents],
+        "default": DEFAULT_AGENT,
+        "storage": "redis" if _redis_available() else "memory",
+        "config": {
+            "groq": bool(GROQ_API_KEY),
+            "wagate": bool(WAGATE_SEND_URL and WAGATE_TOKEN),
+        },
+    }
+
+
+def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
+          headers: Optional[Dict[str, str]] = None) -> Tuple[int, Dict[str, str], bytes]:
+    """Return ``(status, headers, body_bytes)`` for any API request."""
+    method = (method or "GET").upper()
+    path = (path or "/").split("?")[0].rstrip("/") or "/"
+    segment = path.split("/")[-1]
+    if segment.endswith(".py"):
+        segment = segment[:-3]
+
+    if method == "OPTIONS":
+        return 204, CORS_HEADERS, b""
+
+    def respond(status: int, payload: Any) -> Tuple[int, Dict[str, str], bytes]:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        return status, {**CORS_HEADERS, "Content-Type": "application/json; charset=utf-8"}, data
+
+    # ---------------- health ----------------
+    if segment in ("", "api", "index", "health"):
+        return respond(200, {
+            "ok": True,
+            "service": "dam-whatsapp-agent",
+            "active": active_agent()["id"],
+            "agents": [a["id"] for a in all_agents()],
+            "groq": bool(GROQ_API_KEY),
+            "wagate": bool(WAGATE_SEND_URL and WAGATE_TOKEN),
+            "storage": "redis" if _redis_available() else "memory",
+        })
+
+    # ---------------- agent state ----------------
+    if segment == "agent":
+        if method == "GET":
+            return respond(200, _agent_list_payload())
+        if method == "POST":
+            try:
+                payload = json.loads(body.decode("utf-8") or "{}")
+            except Exception:
+                return respond(400, {"ok": False, "error": "invalid json"})
+
+            custom = payload.get("agents")
+            created: List[str] = []
+            if isinstance(custom, list) and custom:
+                created = register_custom_agents(custom)
+
+            if "active" in payload:
+                if not set_active_agent(str(payload.get("active"))):
+                    return respond(400, {
+                        "ok": False,
+                        "error": "unknown agent",
+                        "agents": [a["id"] for a in all_agents()],
+                    })
+            out = _agent_list_payload()
+            out["created"] = created
+            return respond(200, out)
+        return respond(405, {"ok": False, "error": "method not allowed"})
+
+    # ---------------- web chat ----------------
+    if segment == "chat":
+        if method == "GET":
+            # Handy for smoke tests: /api/chat?text=hello&from=demo
+            text = (query.get("text") or [""])[0]
+            sender = (query.get("from") or ["web-demo"])[0]
+            button = (query.get("button") or [None])[0]
+            if not text and not button:
+                return respond(200, {**_agent_list_payload(), "usage": "POST {from,text,button_id}"})
+            result = build_reply(sender, text, button)
+            return respond(200, result)
+        if method == "POST":
+            try:
+                payload = json.loads(body.decode("utf-8") or "{}")
+            except Exception:
+                return respond(400, {"ok": False, "error": "invalid json"})
+            sender = str(payload.get("from") or payload.get("user") or "web-demo")[:64]
+            text = str(payload.get("text") or payload.get("message") or "")
+            button = payload.get("button_id") or payload.get("button") or payload.get("payload")
+            if payload.get("reset"):
+                reset_session(sender)
+                agent = active_agent()
+                return respond(200, _result(agent, _greeting_pack(agent), session=_session(sender)))
+            result = build_reply(sender, text, button)
+            return respond(200, result)
+        return respond(405, {"ok": False, "error": "method not allowed"})
+
+    # ---------------- WhatsApp / WAGATE webhook ----------------
+    if segment == "webhook":
+        if method == "GET":
+            token = (query.get("hub.verify_token") or [""])[0]
+            challenge = (query.get("hub.challenge") or [""])[0]
+            if token == VERIFY_TOKEN:
+                return 200, {**CORS_HEADERS, "Content-Type": "text/plain"}, challenge.encode()
+            return 403, {**CORS_HEADERS, "Content-Type": "text/plain"}, b"forbidden"
+        if method == "POST":
+            try:
+                data = json.loads(body.decode("utf-8") or "{}")
+            except Exception:
+                data = {}
+            sender, msg_id, text, button = parse_incoming(data if isinstance(data, dict) else {})
+            if not sender or (not text and not button):
+                return respond(200, {"ok": True, "ignored": True})
+            if _seen(msg_id):
+                return respond(200, {"ok": True, "duplicate": True})
+            if (text or "").strip().lower() in STOP_WORDS:
+                send_text(sender, "You've been unsubscribed. Reply START anytime to reconnect.")
+                return respond(200, {"ok": True})
+            result = build_reply(sender, text, button)
+            deliver(sender, result["replies"])
+            return respond(200, {
+                "ok": True,
+                "agent": result["agent"]["id"],
+                "engine": result["engine"],
+                "replies": len(result["replies"]),
+            })
+        return respond(405, {"ok": False, "error": "method not allowed"})
+
+    return respond(404, {"ok": False, "error": "not found", "path": path})
+
+
+# --------------------------------------------------------------------------
+# Vercel / stdlib handler factory
+# --------------------------------------------------------------------------
+
+
+def make_handler():
+    """Build a BaseHTTPRequestHandler class for the Vercel Python runtime."""
+
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = "WhatsAppAgentWorkflow/2.0"
+
+        def _run(self, method: str) -> None:
+            parsed = urlparse(self.path)
+            length = int(self.headers.get("content-length") or 0)
+            body = self.rfile.read(length) if length else b""
+            query = parse_qs(parsed.query)
+            status, extra, payload = route(
+                method, parsed.path, query, body, dict(self.headers.items())
+            )
+            self.send_response(status)
+            for key, value in extra.items():
+                self.send_header(key, value)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            if payload:
+                self.wfile.write(payload)
+
+        def do_GET(self) -> None:  # noqa: N802
+            self._run("GET")
+
+        def do_POST(self) -> None:  # noqa: N802
+            self._run("POST")
+
+        def do_OPTIONS(self) -> None:  # noqa: N802
+            self._run("OPTIONS")
+
+        def log_message(self, fmt: str, *args: Any) -> None:  # keep Vercel logs tidy
+            print("[api]", fmt % args)
+
+    return Handler
