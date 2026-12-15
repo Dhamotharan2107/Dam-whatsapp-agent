@@ -977,7 +977,7 @@
     });
   });
   // --- Auth overlay form handler ---
-  $('#authForm').on('submit', async e => {
+  document.querySelector('#authForm').addEventListener('submit', async e => {
     e.preventDefault();
     const username = $('#authUsername').value.trim();
     if (!username) return;
