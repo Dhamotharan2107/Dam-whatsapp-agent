@@ -1406,11 +1406,12 @@ def activate_user_config(uid: str, user: Optional[Dict[str, Any]] = None) -> Non
 
 
 def send_template(to: str, template_id: str, language: str = "en",
-                  components: Optional[List[Any]] = None) -> None:
+                  components: Optional[List[Any]] = None,
+                  device_id: Optional[str] = None) -> Dict[str, Any]:
     """Send a WhatsApp template through WaGate."""
     template_id = str(template_id or "").strip()
     if not template_id:
-        return
+        return {"ok": False, "error": "Template ID is required."}
     payload: Dict[str, Any] = {
         "to": _wa_number(to),
         "type": "template",
@@ -1420,7 +1421,7 @@ def send_template(to: str, template_id: str, language: str = "en",
             "components": components or [],
         },
     }
-    _wagate_post(payload)
+    return _wagate_post(payload, device_id=device_id)
 
 
 _rebuild_registry()
@@ -1611,18 +1612,69 @@ def _wa_device() -> str:
     return ""
 
 
-def _wagate_post(payload: Dict[str, Any]) -> None:
-    """POST to /v1/devices/{device}/messages — the WaGate send endpoint."""
-    device = _wa_device()
-    if not device or not WA_API_TOKEN:
-        print("WAGATE config missing, skipping send")
-        return
+def _wagate_post(payload: Dict[str, Any], device_id: Optional[str] = None) -> Dict[str, Any]:
+    """POST to /v1/devices/{device}/messages and return a structured result."""
+    device = str(device_id or "").strip() or _wa_device()
+    if not WA_API_TOKEN:
+        return {
+            "ok": False,
+            "sent": False,
+            "stage": "config",
+            "error": "WaGate token is missing. Save your WaGate token in the dashboard.",
+        }
+    if not device:
+        return {
+            "ok": False,
+            "sent": False,
+            "stage": "device",
+            "error": "No WaGate device ID configured or connected.",
+        }
     url = f"{WA_API_URL}/devices/{quote(str(device), safe='')}/messages"
     try:
         r = requests.post(url, json=payload, headers=_wa_headers(), timeout=15)
-        r.raise_for_status()
     except Exception as exc:  # pragma: no cover - network dependent
         print("WAGATE send error:", exc)
+        return {
+            "ok": False,
+            "sent": False,
+            "stage": "send",
+            "deviceId": device,
+            "error": f"Could not reach WaGate: {str(exc)[:220]}",
+        }
+    if not r.ok:
+        detail = _response_detail(r)
+        error = f"WaGate send failed (HTTP {r.status_code})" + (f": {detail}" if detail else "")
+        print("WAGATE send error:", error)
+        return {
+            "ok": False,
+            "sent": False,
+            "stage": "send",
+            "deviceId": device,
+            "httpStatus": r.status_code,
+            "error": error[:400],
+        }
+    try:
+        data = r.json()
+    except Exception:
+        data = {}
+    message_id = ""
+    status = ""
+    if isinstance(data, dict):
+        message_id = str(
+            data.get("id") or data.get("message_id") or data.get("messageId") or ""
+        )
+        status = str(data.get("status") or "")
+        nested = data.get("data")
+        if not message_id and isinstance(nested, dict):
+            message_id = str(nested.get("id") or nested.get("message_id") or "")
+    return {
+        "ok": True,
+        "sent": True,
+        "deviceId": device,
+        "httpStatus": r.status_code,
+        "messageId": message_id,
+        "status": status,
+    }
 
 
 def _response_detail(response: Any) -> str:
@@ -1800,20 +1852,28 @@ def _wagate_test(
     return result
 
 
-def send_text(to: str, body: str) -> None:
-    _wagate_post({"to": _wa_number(to), "text": body})
+def send_text(to: str, body: str, device_id: Optional[str] = None) -> Dict[str, Any]:
+    return _wagate_post({"to": _wa_number(to), "text": body}, device_id=device_id)
 
 
-def send_buttons(to: str, body: str, buttons: List[Dict[str, str]]) -> None:
+def send_buttons(
+    to: str,
+    body: str,
+    buttons: List[Dict[str, str]],
+    device_id: Optional[str] = None,
+) -> Dict[str, Any]:
     """WaGate sends native quick replies through templates; plain text options always work."""
     labels = [str(button.get("title") or "").strip() for button in buttons[:3]]
     ids = [str(button.get("id") or "").strip() for button in buttons[:3]]
     lines = [f"{index}. {label}" for index, label in enumerate(labels, 1) if label]
     if not lines:
-        send_text(to, body)
-        return
+        return send_text(to, body, device_id=device_id)
     _WA_OPTIONS[to] = (time.time() + 900, ids)
-    send_text(to, f"{body}\n\n" + "\n".join(lines) + "\n\nReply with the number.")
+    return send_text(
+        to,
+        f"{body}\n\n" + "\n".join(lines) + "\n\nReply with the number.",
+        device_id=device_id,
+    )
 
 
 def button_from_text(to: str, text: str) -> Optional[str]:
@@ -1835,12 +1895,33 @@ def button_from_text(to: str, text: str) -> Optional[str]:
     return None
 
 
-def deliver(to: str, replies: List[Dict[str, Any]]) -> None:
+def deliver(
+    to: str,
+    replies: List[Dict[str, Any]],
+    device_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    results: List[Dict[str, Any]] = []
     for msg in replies:
         if msg["type"] == "text":
-            send_text(to, msg["body"])
+            results.append(send_text(to, msg["body"], device_id=device_id))
         elif msg["type"] == "buttons":
-            send_buttons(to, msg["body"], msg.get("buttons", []))
+            results.append(send_buttons(
+                to, msg["body"], msg.get("buttons", []), device_id=device_id
+            ))
+    sent = sum(1 for result in results if result.get("ok"))
+    errors = [str(result.get("error")) for result in results if not result.get("ok") and result.get("error")]
+    message_ids = [str(result.get("messageId")) for result in results if result.get("messageId")]
+    devices = [str(result.get("deviceId")) for result in results if result.get("deviceId")]
+    return {
+        "ok": bool(results) and sent == len(results),
+        "sent": sent,
+        "total": len(results),
+        "errors": errors,
+        "error": "; ".join(errors)[:500],
+        "messageIds": message_ids,
+        "deviceId": (device_id or (devices[0] if devices else "")),
+        "results": results,
+    }
 
 
 # --------------------------------------------------------------------------
@@ -2229,6 +2310,30 @@ def build_reply(user: str, text: str = "", button_id: Optional[str] = None) -> D
 # --------------------------------------------------------------------------
 # Inbound WhatsApp parsing
 # --------------------------------------------------------------------------
+
+
+def _incoming_device_id(data: Any) -> Optional[str]:
+    """Extract the WaGate device that received the webhook message."""
+    if not isinstance(data, dict):
+        return None
+    sources: List[Dict[str, Any]] = [data]
+    for key in ("data", "payload"):
+        nested = data.get(key)
+        if isinstance(nested, dict):
+            sources.append(nested)
+    for source in sources:
+        for key in ("device_id", "deviceId"):
+            value = source.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        device = source.get("device")
+        if isinstance(device, dict):
+            value = device.get("id") or device.get("device_id") or device.get("deviceId")
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        elif isinstance(device, str) and device.strip():
+            return device.strip()
+    return None
 
 
 def parse_incoming(data: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], str, Optional[str]]:
@@ -2664,13 +2769,14 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             to = str(payload.get("to") or "")
             if not to:
                 return respond(400, {"ok": False, "error": "missing to"})
-            send_template(
+            result = send_template(
                 to,
                 str(payload.get("templateId") or payload.get("template") or ""),
                 str(payload.get("language") or "en"),
                 payload.get("components") or [],
+                device_id=str(payload.get("deviceId") or "").strip() or None,
             )
-            return respond(200, {"ok": True, "sent": True})
+            return respond(200 if result.get("ok") else 400, result)
         return respond(405, {"ok": False, "error": "method not allowed"})
 
     # ---------------- WaGate incoming event log + test token/send ----------------
@@ -2784,6 +2890,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 return respond(400, {"ok": False, "error": "invalid payload"})
             preview = _payload_preview(data)
             event_type = str(data.get("event") or data.get("type") or "")[:80]
+            incoming_device = _incoming_device_id(data)
             sender, msg_id, text, button = parse_incoming(data)
             if not sender or (not text and not button):
                 is_test = event_type.lower() == "webhook.test"
@@ -2800,6 +2907,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                     messageId=str(msg_id or ""),
                     text=str(text or "")[:1000],
                     button=str(button or ""),
+                    deviceId=incoming_device or "",
                     payloadPreview=preview,
                 )
                 return respond(200, {"ok": True, "ignored": True})
@@ -2813,6 +2921,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                     messageId=str(msg_id or ""),
                     text=str(text or "")[:1000],
                     button=str(button or ""),
+                    deviceId=incoming_device or "",
                     payloadPreview=preview,
                 )
                 return respond(200, {"ok": True, "duplicate": True})
@@ -2820,24 +2929,48 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 button = button_from_text(sender, text)
             if (text or "").strip().lower() in STOP_WORDS:
                 unsubscribe_reply = "You've been unsubscribed. Reply START anytime to reconnect."
-                send_text(sender, unsubscribe_reply)
+                delivery = send_text(
+                    sender, unsubscribe_reply, device_id=incoming_device
+                )
+                if not isinstance(delivery, dict):
+                    delivery = {}
+                delivered = bool(delivery.get("ok"))
+                send_error = str(delivery.get("error") or "")
+                device_used = str(delivery.get("deviceId") or incoming_device or "")
                 _safe_record_wagate_event(
                     event_scope,
-                    status="unsubscribed",
-                    reason="Stop request received",
+                    status="unsubscribed" if delivered else "send_failed",
+                    reason=(
+                        "Stop request received"
+                        if delivered
+                        else "Stop request received but confirmation could not be sent"
+                    ),
+                    error="" if delivered else (send_error or "WhatsApp send failed"),
                     eventType=event_type,
                     sender=str(sender or ""),
                     messageId=str(msg_id or ""),
                     text=str(text or "")[:1000],
                     button=str(button or ""),
                     replyCount=1,
+                    sentCount=1 if delivered else 0,
+                    totalCount=1,
+                    deviceId=device_used,
+                    sentMessageIds=[str(delivery.get("messageId"))] if delivery.get("messageId") else [],
                     replyPreview=unsubscribe_reply,
                     payloadPreview=preview,
                 )
-                return respond(200, {"ok": True})
+                return respond(200, {
+                    "ok": True,
+                    "unsubscribed": True,
+                    "delivered": delivered,
+                    "deviceId": device_used,
+                    "error": "" if delivered else (send_error or "WhatsApp send failed"),
+                })
             try:
                 result = build_reply(sender, text, button)
-                deliver(sender, result["replies"])
+                delivery = deliver(
+                    sender, result["replies"], device_id=incoming_device
+                )
             except Exception as exc:
                 _safe_record_wagate_event(
                     event_scope,
@@ -2849,30 +2982,63 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                     messageId=str(msg_id or ""),
                     text=str(text or "")[:1000],
                     button=str(button or ""),
+                    deviceId=incoming_device or "",
                     payloadPreview=preview,
                 )
                 print("WaGate webhook processing error:", str(exc)[:200])
                 return respond(500, {"ok": False, "error": "processing failed"})
-            _safe_record_wagate_event(
-                event_scope,
-                status="replied",
-                eventType=event_type,
-                sender=str(sender or ""),
-                messageId=str(msg_id or ""),
-                text=str(text or "")[:1000],
-                button=str(button or ""),
-                agent=result["agent"]["id"],
-                engine=result["engine"],
-                replyCount=len(result["replies"]),
-                replyPreview=_reply_preview(result["replies"]),
-                payloadPreview=preview,
+            if not isinstance(delivery, dict):
+                delivery = {}
+            delivered = bool(delivery.get("ok"))
+            send_errors = [
+                str(err) for err in (delivery.get("errors") or []) if err
+            ]
+            send_error = str(delivery.get("error") or "") or "; ".join(send_errors)
+            sent_count = int(delivery.get("sent") or 0)
+            total_count = int(
+                delivery.get("total")
+                if delivery.get("total") is not None
+                else len(result["replies"])
             )
-            return respond(200, {
-                "ok": True,
+            device_used = str(delivery.get("deviceId") or incoming_device or "")
+            sent_message_ids = [
+                str(mid) for mid in (delivery.get("messageIds") or []) if mid
+            ]
+            event_fields: Dict[str, Any] = {
+                "status": "replied" if delivered else "send_failed",
+                "eventType": event_type,
+                "sender": str(sender or ""),
+                "messageId": str(msg_id or ""),
+                "text": str(text or "")[:1000],
+                "button": str(button or ""),
+                "agent": result["agent"]["id"],
+                "engine": result["engine"],
+                "replyCount": len(result["replies"]),
+                "sentCount": sent_count,
+                "totalCount": total_count,
+                "deviceId": device_used,
+                "sentMessageIds": sent_message_ids,
+                "replyPreview": _reply_preview(result["replies"]),
+                "payloadPreview": preview,
+            }
+            if not delivered:
+                event_fields["reason"] = "Reply generated but WhatsApp send failed"
+                event_fields["error"] = (send_error or "WhatsApp send failed")[:500]
+            _safe_record_wagate_event(event_scope, **event_fields)
+            response: Dict[str, Any] = {
+                "ok": delivered,
+                "delivered": delivered,
                 "agent": result["agent"]["id"],
                 "engine": result["engine"],
                 "replies": len(result["replies"]),
-            })
+                "sent": sent_count,
+                "total": total_count,
+                "deviceId": device_used,
+                "messageIds": sent_message_ids,
+            }
+            if not delivered:
+                response["error"] = (send_error or "WhatsApp send failed")[:500]
+            return respond(200, response)
         return respond(405, {"ok": False, "error": "method not allowed"})
 
     # ---------------- top-level config (chat settings) ----------------

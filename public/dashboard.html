@@ -103,7 +103,7 @@
   .event-badge.unsubscribed { border-color: #ddd6fe; background: #f5f3ff; color: #6d28d9; }
   .event-badge.duplicate { border-color: #fde68a; background: #fffbeb; color: #b45309; }
   .event-badge.test { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
-  .event-badge.error, .event-badge.invalid_signature, .event-badge.invalid_json, .event-badge.invalid_payload { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+  .event-badge.error, .event-badge.send_failed, .event-badge.invalid_signature, .event-badge.invalid_json, .event-badge.invalid_payload { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
   .event-body { margin-top: 6px; font-size: 12.5px; font-weight: 600; white-space: pre-wrap; word-break: break-word; }
   .event-meta { margin-top: 5px; font-size: 11px; color: var(--muted); line-height: 1.5; word-break: break-word; }
   .event-meta.error-text { color: var(--danger); }
@@ -380,6 +380,7 @@
         invalid_json: 'Bad JSON',
         invalid_payload: 'Bad payload',
         test: 'Test event',
+        send_failed: 'Send failed',
         error: 'Error'
       };
       return labels[status] || String(status || 'received');
@@ -406,8 +407,11 @@
         if (ev.agent) metaBits.push('Agent: ' + ev.agent);
         if (ev.engine) metaBits.push('Engine: ' + ev.engine);
         if (ev.replyCount != null) metaBits.push('Replies: ' + ev.replyCount);
+        if (ev.sentCount != null) metaBits.push('Sent: ' + ev.sentCount + (ev.totalCount != null ? '/' + ev.totalCount : ''));
+        if (ev.deviceId) metaBits.push('Device: ' + ev.deviceId);
         if (ev.eventType) metaBits.push('Event: ' + ev.eventType);
         if (ev.messageId) metaBits.push('ID: ' + ev.messageId);
+        if (Array.isArray(ev.sentMessageIds) && ev.sentMessageIds.length) metaBits.push('Sent IDs: ' + ev.sentMessageIds.join(', '));
         var html = '<div class="event">' +
           '<div class="event-top"><span class="event-badge ' + esc(badgeClass) + '">' + esc(eventStatusLabel(status)) + '</span>' +
           '<strong>' + esc(sender) + '</strong>' +

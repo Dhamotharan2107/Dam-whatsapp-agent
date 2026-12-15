@@ -234,7 +234,11 @@ class HttpTests(unittest.TestCase):
             "message_id": "msg.test.evt.1",
         }
         with mock.patch.object(core, "activate_user_config", lambda *a, **k: None), \
-                mock.patch.object(core, "deliver", lambda *a, **k: None):
+                mock.patch.object(core, "deliver", lambda *a, **k: {
+                    "ok": True, "sent": 1, "total": 1,
+                    "messageIds": ["msg.out.1"], "errors": [], "error": "",
+                    "deviceId": k.get("device_id") or "dev-1",
+                }):
             status, _, data = self.call("POST", f"/{uid}/webhook", payload)
         self.assertEqual(status, 200)
         self.assertTrue(data["ok"])
@@ -337,6 +341,12 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(msg_id, "evt_9f2c")
         self.assertEqual(text, "hi there")
         self.assertIsNone(button)
+        self.assertEqual(core._incoming_device_id({"device_id": "dev_14211"}), "dev_14211")
+        self.assertEqual(
+            core._incoming_device_id({"data": {"device_id": "dev_nested"}}),
+            "dev_nested",
+        )
+        self.assertIsNone(core._incoming_device_id({"device": {}}))
 
     def test_signed_wagate_envelope_webhook_logged(self):
         uid = "uidtestevt902"
@@ -362,7 +372,11 @@ class HttpTests(unittest.TestCase):
         self.addCleanup(setattr, core, "WA_WEBHOOK_SECRET", old_secret)
         with mock.patch.object(core, "_load_users", return_value=users), \
                 mock.patch.object(core, "_save_config", lambda *a, **k: None), \
-                mock.patch.object(core, "deliver", lambda *a, **k: None):
+                mock.patch.object(core, "deliver", lambda *a, **k: {
+                    "ok": True, "sent": 1, "total": 1,
+                    "messageIds": ["msg.out.2"], "errors": [], "error": "",
+                    "deviceId": k.get("device_id") or "dev-1",
+                }):
             status, _, response = core.route(
                 "POST", f"/{uid}/webhook", {}, raw,
                 {"WAGate-Signature": f"t={timestamp},v1={digest}"},
@@ -374,6 +388,129 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(event["status"], "replied")
         self.assertEqual(event["sender"], "15550001111")
         self.assertEqual(event["text"], "hello")
+
+    def test_webhook_send_failure_logged_with_incoming_device(self):
+        uid = "uidtestevt903"
+        self.addCleanup(self._cleanup_events, uid)
+        payload = {
+            "device_id": "dev_14211",
+            "device_name": "portfolio-contact-form",
+            "direction": "in",
+            "event": "message.received",
+            "from": "249988789616731",
+            "message": "Hi",
+            "timestamp": "2026-12-15T15:55:39Z",
+            "type": "text",
+            "message_id": "msg.fail.1",
+        }
+        captured = {}
+
+        def fake_deliver(to, replies, device_id=None):
+            captured.update(to=to, replies=replies, device_id=device_id)
+            error = "WaGate send failed (HTTP 401): token expired"
+            return {
+                "ok": False, "sent": 0, "total": len(replies),
+                "errors": [error], "error": error, "messageIds": [],
+                "deviceId": device_id or "",
+            }
+
+        with mock.patch.object(core, "activate_user_config", lambda *a, **k: None), \
+                mock.patch.object(core, "deliver", fake_deliver):
+            status, _, data = self.call("POST", f"/{uid}/webhook", payload)
+        self.assertEqual(status, 200)
+        self.assertFalse(data["ok"])
+        self.assertFalse(data["delivered"])
+        self.assertEqual(data["deviceId"], "dev_14211")
+        self.assertEqual(data["sent"], 0)
+        self.assertIn("HTTP 401", data["error"])
+        self.assertEqual(captured["device_id"], "dev_14211")
+        self.assertEqual(captured["to"], "249988789616731")
+
+        event = core._list_wagate_events(uid)[0]
+        self.assertEqual(event["status"], "send_failed")
+        self.assertEqual(event["deviceId"], "dev_14211")
+        self.assertEqual(event["sentCount"], 0)
+        self.assertEqual(event["replyCount"], len(captured["replies"]))
+        self.assertIn("HTTP 401", event["error"])
+        self.assertIn("send failed", event["reason"].lower())
+
+    def test_wagate_post_accepts_202_and_reports_details(self):
+        response = FakeResponse(202, {"id": "msg-123", "status": "queued"})
+        with mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \
+                mock.patch.object(core, "WA_API_URL", "https://wagate.test/v1"), \
+                mock.patch.object(core.requests, "post", return_value=response) as post:
+            result = core._wagate_post(
+                {"to": "919876543210", "text": "hi"}, device_id="dev_14211"
+            )
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["sent"])
+        self.assertEqual(result["httpStatus"], 202)
+        self.assertEqual(result["messageId"], "msg-123")
+        self.assertEqual(result["status"], "queued")
+        self.assertEqual(result["deviceId"], "dev_14211")
+        self.assertEqual(
+            post.call_args.args[0],
+            "https://wagate.test/v1/devices/dev_14211/messages",
+        )
+        self.assertEqual(
+            post.call_args.kwargs["headers"]["Authorization"],
+            "Bearer wg-token",
+        )
+
+    def test_wagate_post_surfaces_http_error_details(self):
+        response = FakeResponse(400, {"error": "device is offline"})
+        with mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \
+                mock.patch.object(core, "WA_API_URL", "https://wagate.test/v1"), \
+                mock.patch.object(core.requests, "post", return_value=response):
+            result = core._wagate_post({"to": "919876543210", "text": "hi"},
+                                       device_id="dev_14211")
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["sent"])
+        self.assertEqual(result["httpStatus"], 400)
+        self.assertEqual(result["deviceId"], "dev_14211")
+        self.assertIn("HTTP 400", result["error"])
+        self.assertIn("device is offline", result["error"])
+
+    def test_wagate_post_missing_config_returns_error(self):
+        with mock.patch.object(core, "WA_API_TOKEN", ""):
+            result = core._wagate_post({"to": "919876543210", "text": "hi"})
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["sent"])
+        self.assertEqual(result["stage"], "config")
+        self.assertIn("token", result["error"].lower())
+
+    def test_send_template_route_returns_delivery_details(self):
+        response = FakeResponse(202, {"id": "tpl-msg-1", "status": "queued"})
+        with mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \
+                mock.patch.object(core, "WA_API_URL", "https://wagate.test/v1"), \
+                mock.patch.object(core, "WA_DEVICE_ID", "dev_A"), \
+                mock.patch.object(core.requests, "post", return_value=response):
+            status, _, data = self.call("POST", "/api/send-template", {
+                "to": "+91 98765 43210",
+                "templateId": "appointment_reminder",
+                "language": "en",
+            })
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["sent"])
+        self.assertEqual(data["messageId"], "tpl-msg-1")
+        self.assertEqual(data["deviceId"], "dev_A")
+
+    def test_send_template_route_reports_failure(self):
+        response = FakeResponse(403, {"error": "template not approved"})
+        with mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \
+                mock.patch.object(core, "WA_API_URL", "https://wagate.test/v1"), \
+                mock.patch.object(core, "WA_DEVICE_ID", "dev_A"), \
+                mock.patch.object(core.requests, "post", return_value=response):
+            status, _, data = self.call("POST", "/api/send-template", {
+                "to": "+91 98765 43210",
+                "templateId": "appointment_reminder",
+            })
+        self.assertEqual(status, 400)
+        self.assertFalse(data["ok"])
+        self.assertFalse(data["sent"])
+        self.assertEqual(data["httpStatus"], 403)
+        self.assertIn("template not approved", data["error"])
 
     def test_wagate_invalid_token_reports_error(self):
         uid = "uidtestwg802"
