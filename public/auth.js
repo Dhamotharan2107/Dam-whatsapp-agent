@@ -83,95 +83,95 @@
     document.querySelectorAll('.auth-btn').forEach(function (b) { b.disabled = on; });
   }
 
-  var STEP_ORDER = ['account', 'wagate', 'connection', 'groq', 'mcp', 'done'];
+  var STEP_ORDER = ['account', 'connect', 'done'];
   function progress() {
     var index = step === 'login' ? 0 : STEP_ORDER.indexOf(step) + 1;
-    var total = 7;
+    var total = 3;
     var html = '<div class="auth-progress">';
     for (var i = 1; i <= total; i += 1) html += '<span class="' + (i <= index ? 'on' : '') + '"></span>';
     return html + '</div>';
   }
 
+  function renderAuthMcpList() {
+    var list = $('#authMcpList');
+    if (!list) return;
+    var servers = (session && session.mcpServers) || [];
+    list.innerHTML = servers.length
+      ? servers.map(function (m) {
+          return '<div class="tpl-item" data-mcp="' + esc(m.id) + '"><strong>' + esc(m.name) +
+            ' <span class="auth-hint">' + esc(m.transport || 'http') + '</span></strong>' +
+            '<button type="button" data-mcp-act="test">Test</button>' +
+            '<button type="button" data-mcp-act="delete">Delete</button></div>';
+        }).join('')
+      : '<p class="auth-hint">No MCP servers yet — optional, add one below.</p>';
+  }
+
   function stepMarkup() {
     if (step === 'login') {
       return '<section class="auth-step" data-step="login">' +
-        '<h2>Welcome back</h2><p>Sign in with the email and password you created.</p>' +
+        '<div class="auth-step-head"><span class="auth-step-icon">🔐</span><div><h2>Welcome back</h2><p>Sign in to open your dashboard.</p></div></div>' +
         field('authEmail', 'Email', 'you@example.com', 'email') +
         field('authPassword', 'Password', 'your password', 'password') +
         '<div class="auth-error" id="authError"></div>' +
         '<button class="auth-btn primary" id="authGo">Login</button>' +
         '<button class="auth-link" data-step="account">New here? Create an account</button></section>';
     }
+
     if (step === 'account') {
       return '<section class="auth-step" data-step="account">' +
-        '<h2>Create your account</h2><p>Step 1 of 5. These details belong only to your WhatsApp workspace.</p>' +
+        '<div class="auth-step-head"><span class="auth-step-icon">👤</span><div><h2>Create your account</h2><p>Step 1 of 3 — the details for your private workspace.</p></div></div>' +
         field('authName', 'Full name', 'Your name') +
         field('authPhone', 'Phone number', '+91 98765 43210', 'tel') +
         field('authEmail', 'Email', 'you@example.com', 'email') +
         field('authPassword', 'Create password', 'at least 6 characters', 'password') +
         field('authConfirm', 'Confirm password', 'repeat password', 'password') +
         '<div class="auth-error" id="authError"></div>' +
-        '<button class="auth-btn primary" id="authGo">Create account</button>' +
+        '<button class="auth-btn primary" id="authGo">Create account →</button>' +
         '<button class="auth-link" data-step="login">Already registered? Login</button></section>';
     }
-    if (step === 'wagate') {
-      return '<section class="auth-step" data-step="wagate">' +
-        '<h2>Connect WaGate</h2><p>Step 2 of 5. Add the sending URL and token from your WaGate dashboard.</p>' +
-        field('authWagateUrl', 'WaGate URL', 'https://wagate.opendrap.website/v1', 'text', 'The base URL used to send WhatsApp messages.') +
+
+    if (step === 'connect') {
+      var webhook = (session && session.webhookUrl) || 'https://dam-whatsapp-agent.vercel.app/' + (session && session.uid ? session.uid : 'uidXXXX') + '/webhook';
+      var cfg = (session && session.config) || {};
+      return '<section class="auth-step" data-step="connect">' +
+        '<div class="auth-step-head"><span class="auth-step-icon">⚡</span><div><h2>Connect your workspace</h2><p>Step 2 of 3 — WaGate sends, Groq thinks, MCP adds tools.</p></div></div>' +
+
+        '<div class="auth-section"><div class="auth-section-title"><span>1</span> WaGate delivery</div>' +
+        field('authWagateUrl', 'WaGate URL', 'https://wagate.opendrap.website/v1', 'text', 'Your WaGate API base URL.') +
+        '<div class="auth-grid-2">' +
         field('authWagateToken', 'WaGate token', 'your-wagate-token') +
-        field('authVerifyToken', 'WaGate verify token', 'your-verify-token', 'text', 'Used to verify the webhook challenge from WaGate.') +
-        '<div class="auth-error" id="authError"></div>' +
-        '<button class="auth-btn primary" id="authGo">Save &amp; continue</button></section>';
-    }
-    if (step === 'connection') {
-      var url = (session && session.webhookUrl) || '';
-      return '<section class="auth-step" data-step="connection">' +
-        '<h2>Your webhook is ready</h2>' +
-        '<p>Step 3 of 5. Copy this unique URL and paste it as the receiving webhook in WaGate. Your user id is ' +
-        esc(session && session.uid ? session.uid : '') + '.</p>' +
-        '<code class="auth-webhook" id="authWebhook">' + esc(url) + '</code>' +
-        '<div class="auth-row"><button class="auth-btn" id="authCopy">Copy URL</button>' +
-        '<button class="auth-btn primary" id="authGo">I have connected it</button></div>' +
-        '<div class="auth-error" id="authError"></div></section>';
-    }
-    if (step === 'groq') {
-      return '<section class="auth-step" data-step="groq">' +
-        '<h2>Connect GroqCloud</h2><p>Step 4 of 5. Add your Groq API key and the model name to use for replies.</p>' +
+        field('authVerifyToken', 'Verify token', 'your-verify-token') +
+        '</div>' +
+        '<code class="auth-webhook" id="authWebhook">' + esc(webhook) + '</code>' +
+        '<button type="button" class="auth-mini" id="authCopy">Copy webhook</button></div>' +
+
+        '<div class="auth-section"><div class="auth-section-title"><span>2</span> GroqCloud AI</div>' +
+        '<div class="auth-grid-2">' +
         field('authGroqKey', 'Groq API key', 'gsk_...') +
-        field('authGroqModel', 'Model name', 'meta-llama/llama-3.1-8b-instant', 'text', 'Example: meta-llama/llama-3.1-8b-instant') +
-        '<div class="auth-error" id="authError"></div>' +
-        '<button class="auth-btn primary" id="authGo">Save &amp; continue</button></section>';
-    }
-    if (step === 'mcp') {
-      var servers = (session && session.mcpServers) || [];
-      var list = servers.length
-        ? servers.map(function (s) {
-            return '<div class="tpl-item" data-mcp="' + esc(s.id) + '"><strong>' + esc(s.name) +
-              ' <span class="auth-hint">' + esc(s.transport) + '</span></strong>' +
-              '<button type="button" data-mcp-act="test">Test</button>' +
-              '<button type="button" data-mcp-act="delete">Delete</button></div>';
-          }).join('')
-        : '<p class="auth-hint">No MCP servers yet. Add one below, or skip and do it in the workflow builder.</p>';
-      return '<section class="auth-step" data-step="mcp">' +
-        '<h2>Connect MCP servers</h2><p>Step 5 of 5. Add as many Model Context Protocol servers as you need. HTTP, SSE and stdio commands are supported.</p>' +
+        field('authGroqModel', 'Model name', cfg.groqModel || 'meta-llama/llama-3.1-8b-instant') +
+        '</div></div>' +
+
+        '<div class="auth-section"><div class="auth-section-title"><span>3</span> MCP servers <em>optional</em></div>' +
+        '<div class="auth-grid-2">' +
         field('authMcpName', 'Connection name', 'Filesystem MCP') +
-        '<div class="auth-field"><label for="authMcpTransport">Transport</label>' +
-        '<select id="authMcpTransport"><option value="http">HTTP / Streamable HTTP</option>' +
-        '<option value="sse">SSE</option><option value="stdio">stdio / local command</option></select></div>' +
+        '<div class="auth-field"><label for="authMcpTransport">Transport</label><select id="authMcpTransport">' +
+        '<option value="http">HTTP / Streamable HTTP</option><option value="sse">SSE</option>' +
+        '<option value="stdio">stdio / local command</option></select></div>' +
+        '</div>' +
         field('authMcpUrl', 'Server URL', 'https://mcp.example.com/mcp') +
-        field('authMcpCommand', 'Local command', 'npx -y @modelcontextprotocol/server-filesystem /data', 'text', 'Only needed for stdio transport.') +
-        field('authMcpToken', 'Access token (optional)', 'Bearer token') +
-        '<button class="auth-btn" id="authMcpAdd">Add connection</button>' +
-        '<div class="tpl-list">' + list + '</div>' +
+        field('authMcpToken', 'Bearer token (optional)', 'token') +
+        '<button type="button" class="auth-mini" id="authMcpAdd">+ Add MCP server</button>' +
+        '<div class="tpl-list" id="authMcpList"></div></div>' +
+
         '<div class="auth-error" id="authError"></div>' +
-        '<div class="auth-row"><button class="auth-btn primary" id="authGo">Continue</button>' +
-        '<button class="auth-btn" id="authMcpSkip">Skip for now</button></div></section>';
+        '<button class="auth-btn primary" id="authGo">Finish setup →</button></section>';
     }
+
     return '<section class="auth-step auth-done" data-step="done">' +
-      '<div class="check">✅</div><h2>Setup complete</h2>' +
-      '<p>Your workspace is connected. Create or customise a workflow and templates, then open the chat.</p>' +
-      '<button class="auth-btn primary" id="authWorkflow">Create / customise workflow</button>' +
-      '<button class="auth-btn" id="authDashboard">Open dashboard</button>' +
+      '<div class="check">✅</div><h2>You’re all set</h2>' +
+      '<p>Step 3 of 3 — your workspace is connected. Open the dashboard to manage MCP servers, WhatsApp automation, workflow and chat.</p>' +
+      '<button class="auth-btn primary" id="authDashboard">Open dashboard</button>' +
+      '<button class="auth-btn" id="authWorkflow">Open workflow builder</button>' +
       '<button class="auth-btn" id="authChat">Open chat</button>' +
       '<button class="auth-link" id="authLogout">Use a different account</button></section>';
   }
@@ -180,6 +180,7 @@
     root.innerHTML = '<div class="auth-screen" id="authScreen"><div class="auth-card">' +
       '<div class="auth-brand"><div class="mark">D</div><h1>DAM WhatsApp Agent</h1></div>' +
       progress() + stepMarkup() + '</div></div>';
+    renderAuthMcpList();
     bindStep();
   }
 
@@ -201,10 +202,8 @@
     });
     var addMcp = $('#authMcpAdd');
     if (addMcp) addMcp.addEventListener('click', addMcpServer);
-    var skipMcp = $('#authMcpSkip');
-    if (skipMcp) skipMcp.addEventListener('click', function () { step = 'done'; render(); });
-    var mcpList = document.querySelector('.tpl-list');
-    if (mcpList && step === 'mcp') {
+    var mcpList = $('#authMcpList');
+    if (mcpList && step === 'connect') {
       mcpList.addEventListener('click', function (event) {
         var item = event.target.closest('[data-mcp]');
         if (!item) return;
@@ -220,7 +219,7 @@
             if (!data.ok) { error(data.error || 'Action failed'); return; }
             if (data.session) saveSession(data.session);
             if (data.message) { error(data.message); }
-            render();
+            renderAuthMcpList();
           })
           .catch(function () { error('Cannot reach the server'); setBusy(false); });
       });
@@ -264,7 +263,10 @@
       setBusy(false);
       if (!data.ok) { error(data.error || 'Could not add MCP server'); return; }
       if (data.session) saveSession(data.session);
-      render();
+      renderAuthMcpList();
+      $('#authMcpName').value = '';
+      $('#authMcpUrl').value = '';
+      $('#authMcpToken').value = '';
     }).catch(function () { error('Cannot reach the server'); setBusy(false); });
   }
 
@@ -278,6 +280,10 @@
         .then(function (data) {
           if (!data.ok) { error(data.error || 'Login failed'); setBusy(false); return; }
           saveSession(data.session);
+          var cfg = (data.session && data.session.config) || {};
+          if (!cfg.wagateToken || !cfg.groqKey) {
+            step = 'connect'; render(); return;
+          }
           // Always land on the dashboard after a successful login.
           if (location.pathname.indexOf('dashboard.html') !== -1) unlock();
           else location.href = 'dashboard.html';
@@ -297,40 +303,31 @@
       }).then(function (data) {
         if (!data.ok) { error(data.error || 'Registration failed'); setBusy(false); return; }
         saveSession(data.session);
-        step = 'wagate'; render();
+        step = 'connect'; render();
       }).catch(function () { error('Cannot reach the server'); setBusy(false); });
       return;
     }
 
-    if (step === 'wagate') {
-      authPost('wagate', {
+    if (step === 'connect') {
+      var wagate = {
         wagateUrl: val('#authWagateUrl') || 'https://wagate.opendrap.website/v1',
         wagateToken: val('#authWagateToken'),
         verifyToken: val('#authVerifyToken')
-      }).then(function (data) {
-        if (!data.ok) { error(data.error || 'Could not save WaGate details'); setBusy(false); return; }
-        saveSession(data.session);
-        step = 'connection'; render();
-      }).catch(function () { error('Cannot reach the server'); setBusy(false); });
-      return;
-    }
-
-    if (step === 'groq') {
-      authPost('groq', {
+      };
+      var groq = {
         groqKey: val('#authGroqKey'),
         groqModel: val('#authGroqModel') || 'meta-llama/llama-3.1-8b-instant'
-      }).then(function (data) {
-        if (!data.ok) { error(data.error || 'Could not save Groq details'); setBusy(false); return; }
+      };
+      authPost('wagate', wagate).then(function (data) {
+        if (!data.ok) { error(data.error || 'Could not save WaGate details'); setBusy(false); return; }
         saveSession(data.session);
-        step = 'mcp'; render();
+        return authPost('groq', groq);
+      }).then(function (data) {
+        if (!data || !data.ok) { error((data && data.error) || 'Could not save Groq details'); setBusy(false); return; }
+        saveSession(data.session);
+        setBusy(false);
+        step = 'done'; render();
       }).catch(function () { error('Cannot reach the server'); setBusy(false); });
-      return;
-    }
-
-    if (step === 'mcp') {
-      setBusy(false);
-      step = 'done';
-      render();
     }
   }
 
@@ -348,7 +345,7 @@
     if (cfg.wagateUrl && cfg.wagateToken && cfg.groqKey) {
       setTimeout(unlock, 0);
     } else {
-      step = (!cfg.wagateUrl || !cfg.wagateToken) ? 'wagate' : 'groq';
+      step = 'connect';
       render();
     }
   } else {

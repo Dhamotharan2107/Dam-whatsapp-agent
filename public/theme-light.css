@@ -108,6 +108,9 @@ a { color: inherit; }
 .modal-error, .auth-error { color: var(--danger) !important; }
 .auth-webhook { background: #f0fbf7 !important; color: #0b7d5e !important; border-color: #bfe7d9 !important; }
 .auth-link { color: var(--accent) !important; }
+.auth-section { background: #f9fbfe !important; border-color: var(--border) !important; }
+.auth-step-icon { background: #e8f7f1 !important; border-color: #bfe7d9 !important; }
+.auth-mini { color: var(--accent) !important; border-color: var(--border) !important; }
 .tpl-item { background: #f9fbfe !important; border-color: var(--border) !important; color: var(--text) !important; }
 .tpl-item button { color: var(--muted) !important; border-color: var(--border) !important; background: #fff !important; }
 .tpl-empty { color: var(--muted-2) !important; }

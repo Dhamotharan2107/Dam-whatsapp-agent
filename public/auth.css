@@ -34,7 +34,19 @@
 .auth-progress span { flex: 1; height: 4px; border-radius: 999px; background: #22314a; }
 .auth-progress span.on { background: var(--accent, #06d6a0); }
 .auth-step[hidden] { display: none; }
+.auth-card { max-width: 520px; padding: 22px; }
+.auth-step-head { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+.auth-step-icon { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none; font-size: 20px; background: linear-gradient(145deg, rgba(6,214,160,.16), rgba(37,99,235,.12)); border: 1px solid rgba(6,214,160,.25); }
+.auth-step-head h2 { margin: 0; }
+.auth-step-head p { margin: 4px 0 0; }
+.auth-section { border: 1px solid var(--border, #23314a); background: rgba(9, 17, 29, .55); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+.auth-section-title { display: flex; align-items: center; gap: 7px; font-size: 10.5px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted, #8194ad); margin-bottom: 10px; }
+.auth-section-title span { width: 19px; height: 19px; border-radius: 6px; display: grid; place-items: center; background: var(--accent, #06d6a0); color: #04120e; font-size: 10px; }
+.auth-section-title em { margin-left: auto; font-style: normal; font-size: 9px; color: var(--muted-2, #5b6c85); border: 1px solid var(--border, #23314a); border-radius: 999px; padding: 2px 6px; }
+.auth-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+.auth-mini { border: 1px solid var(--border, #23314a); background: transparent; color: var(--accent, #06d6a0); border-radius: 8px; padding: 6px 9px; font-size: 10.5px; font-weight: 700; }
 .auth-step h2 { margin: 0 0 6px; font-size: 15px; font-weight: 700; }
+@media (max-width: 520px) { .auth-grid-2 { grid-template-columns: 1fr; } }
 .auth-step p { margin: 0 0 14px; font-size: 11.5px; line-height: 1.55; color: var(--muted, #8194ad); }
 .auth-field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 11px; }
 .auth-field label { font-size: 10px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--muted-2, #5b6c85); }

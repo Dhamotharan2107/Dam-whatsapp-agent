@@ -334,12 +334,7 @@
 
     function open(id) { $(id).hidden = false; }
 
-    function init() {
-      if (started) return;
-      var session = auth && auth.session();
-      if (!session || !session.uid || !session.token) return;
-      started = true;
-
+    function bind() {
       document.querySelectorAll('[data-close]').forEach(function (btn) {
         btn.addEventListener('click', function () { $(btn.getAttribute('data-close')).hidden = true; });
       });
@@ -416,7 +411,13 @@
         auth.clear();
         location.replace('chat-ui.html');
       });
+    }
 
+    function init() {
+      if (started) return;
+      var session = auth && auth.session();
+      if (!session || !session.uid || !session.token) return;
+      started = true;
       render(session);
       post('session').then(function (data) {
         if (!data.ok) { auth.clear(); location.replace('chat-ui.html'); return; }
@@ -425,6 +426,7 @@
       }).catch(function () { /* keep cached session */ });
     }
 
+    bind();
     window.addEventListener('wa:auth', init);
     if (auth && auth.session()) init();
   })();
