@@ -4,8 +4,6 @@
 
   var KEY = 'wa-auth-v2';
   var root = document.getElementById('authRoot');
-  if (!root) return;
-
   var session = loadSession();
   var draft = {};
   var step = 'login';
@@ -51,6 +49,14 @@
       }
     }
     return nativeFetch(input, options);
+  };
+
+  // Available on every page (including dashboard) even when no auth UI is mounted.
+  window.WA_AUTH = {
+    session: function () { return session; },
+    clear: clearSession,
+    save: saveSession,
+    unlock: unlock
   };
 
   function authPost(action, payload) {
@@ -160,6 +166,7 @@
       '<div class="check">✅</div><h2>Setup complete</h2>' +
       '<p>Your workspace is connected. Create or customise a workflow and templates, then open the chat.</p>' +
       '<button class="auth-btn primary" id="authWorkflow">Create / customise workflow</button>' +
+      '<button class="auth-btn" id="authDashboard">Open dashboard</button>' +
       '<button class="auth-btn" id="authChat">Open chat</button>' +
       '<button class="auth-link" id="authLogout">Use a different account</button></section>';
   }
@@ -216,6 +223,10 @@
     var workflow = $('#authWorkflow');
     if (workflow) workflow.addEventListener('click', function () {
       location.href = 'workflow-builder.html';
+    });
+    var dashboard = $('#authDashboard');
+    if (dashboard) dashboard.addEventListener('click', function () {
+      location.href = 'dashboard.html';
     });
     var chat = $('#authChat');
     if (chat) chat.addEventListener('click', function () {
@@ -317,11 +328,7 @@
     window.dispatchEvent(new CustomEvent('wa:auth', { detail: session }));
   }
 
-  window.WA_AUTH = {
-    session: function () { return session; },
-    clear: clearSession,
-    unlock: unlock
-  };
+  if (!root) return;
 
   // If a completed session exists, open straight into the app.
   if (session && session.uid && session.token) {
