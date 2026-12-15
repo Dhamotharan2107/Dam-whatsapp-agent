@@ -27,8 +27,20 @@ STATUS_TEXT = {
 }
 
 
+def _original_path(environ):
+    """Prefer the pre-rewrite path when Vercel forwards to /api/index."""
+    for key in ("HTTP_X_VERCEL_ORIGINAL_PATH", "HTTP_X_VERCEL_REWRITE_PATH", "HTTP_X_ORIGINAL_PATH"):
+        value = environ.get(key)
+        if value and (value.startswith("/api/") or "/webhook" in value):
+            return value.split("?", 1)[0]
+    uri = environ.get("REQUEST_URI") or ""
+    if uri and (uri.startswith("/api/") or "/webhook" in uri):
+        return uri.split("?", 1)[0]
+    return environ.get("PATH_INFO", "/") or "/"
+
+
 def _core(environ, start_response):
-    path = environ.get("PATH_INFO", "/") or "/"
+    path = _original_path(environ)
     method = (environ.get("REQUEST_METHOD") or "GET").upper()
     try:
         length = int(environ.get("CONTENT_LENGTH") or 0)
@@ -53,7 +65,7 @@ def _core(environ, start_response):
 
 
 def application(environ, start_response):
-    path = environ.get("PATH_INFO", "/") or "/"
+    path = _original_path(environ)
     if path == "/" or path == "/api" or path == "/api/index":
         return _core(environ, start_response)
     if path.startswith("/api/") or re.match(r"^/uid[a-z0-9]+/webhook/?$", path, re.IGNORECASE):

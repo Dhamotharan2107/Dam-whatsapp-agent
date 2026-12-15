@@ -3,6 +3,18 @@
     "api/index.py": { "includeFiles": "core.py" },
     "api/chat.py": { "includeFiles": "core.py" },
     "api/agent.py": { "includeFiles": "core.py" },
-    "api/webhook.py": { "includeFiles": "core.py" }
-  }
+    "api/webhook.py": { "includeFiles": "core.py" },
+    "api/auth/[action].py": { "includeFiles": "core.py" }
+  },
+  "rewrites": [
+    { "source": "/builder", "destination": "/workflow-builder.html" },
+    { "source": "/chat", "destination": "/chat-ui.html" },
+    { "source": "/api/auth", "destination": "/api/index" },
+    { "source": "/api/auth/:path*", "destination": "/api/index" },
+    { "source": "/api/templates", "destination": "/api/index" },
+    { "source": "/api/send-template", "destination": "/api/index" },
+    { "source": "/api/config", "destination": "/api/index" },
+    { "source": "/api/health", "destination": "/api/index" },
+    { "source": "/:uid/webhook", "destination": "/api/index" }
+  ]
 }

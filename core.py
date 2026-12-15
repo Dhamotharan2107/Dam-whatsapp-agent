@@ -36,7 +36,12 @@ from http.server import BaseHTTPRequestHandler
 # --------------------------------------------------------------------------
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 if not os.path.exists(DATA_DIR):
-    os.makedirs(DATA_DIR, exist_ok=True)
+    try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+    except OSError as exc:
+        # Vercel may mount the source as read-only; config writes then fail
+        # gracefully while the app keeps working with in-memory defaults.
+        print("Could not create data dir:", exc)
 CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
 USERS_FILE = os.path.join(DATA_DIR, "users.json")
 
