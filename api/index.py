@@ -6,7 +6,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from core import make_handler  # noqa: E402
+from core import make_handler, _agent_list_payload  # noqa: E402
 
 handler = make_handler()
 
@@ -99,6 +99,18 @@ def application(environ, start_response):
     # ---- GET /api/templates ----
     if path == "/api/templates" and method == "GET":
         result = _api_templates_get()
+        body_bytes = json.dumps(result).encode()
+        status = "200 OK"
+        response_headers = [
+            ("Content-type", "application/json"),
+            ("Content-Length", str(len(body_bytes))),
+        ]
+        start_response(status, response_headers)
+        return [body_bytes]
+
+    # ---- GET /api/agent ----
+    if path == "/api/agent" and method == "GET":
+        result = _agent_list_payload()
         body_bytes = json.dumps(result).encode()
         status = "200 OK"
         response_headers = [

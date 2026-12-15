@@ -77,6 +77,19 @@ OWNER_NUMBER = os.environ.get("OWNER_NUMBER", "")
 # Runtime overrides set by the /api/config endpoint (UI config)
 CONFIG_OVERRIDE = {}
 
+# Load stored config from disk (data/config.json) if it exists,
+# so the UI‑entered values survive a cold start / restart.
+try:
+    import json as _json
+    DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
+    CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
+    if os.path.exists(CONFIG_FILE):
+        with open(CONFIG_FILE, encoding="utf-8") as f:
+            stored = _json.load(f)
+        CONFIG_OVERRIDE.update(stored)
+except Exception as e:
+    print("Failed to load stored config:", e)
+
 REDIS_URL = os.environ.get("UPSTASH_REDIS_REST_URL", "").rstrip("/")
 REDIS_TOKEN = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
 
