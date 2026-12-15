@@ -88,6 +88,27 @@
   .server-row .transport { font: 10px 'JetBrains Mono',monospace; color: var(--muted-2); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
   .webhook-box { padding: 10px; border: 1px dashed #9fd8c4; border-radius: 10px; background: #f0fbf7; }
   .webhook-box code { display: block; font: 10.5px/1.6 'JetBrains Mono',monospace; color: #0b7d5e; word-break: break-all; }
+  .events-card { margin-top: 16px; }
+  .events-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .test-send { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; padding: 12px; border: 1px dashed #9fd8c4; border-radius: 12px; background: #f7fcfa; }
+  .test-send .field { flex: 1 1 220px; min-width: 180px; }
+  .test-send .btn { flex: 0 0 auto; }
+  .event-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; max-height: 360px; overflow-y: auto; padding-right: 2px; }
+  .event { border: 1px solid var(--border-soft); border-radius: 11px; padding: 10px 12px; background: #fbfdff; }
+  .event-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+  .event-top strong { color: var(--text); font-size: 12px; }
+  .event-top time { margin-left: auto; color: var(--muted-2); font-size: 10.5px; }
+  .event-badge { font: 800 9px 'Inter',sans-serif; letter-spacing: .06em; text-transform: uppercase; padding: 3px 7px; border-radius: 999px; border: 1px solid #cbd5e1; background: #f8fafc; color: #475569; }
+  .event-badge.replied { border-color: #bfe7d9; background: #f0fbf7; color: #0b7d5e; }
+  .event-badge.unsubscribed { border-color: #ddd6fe; background: #f5f3ff; color: #6d28d9; }
+  .event-badge.duplicate { border-color: #fde68a; background: #fffbeb; color: #b45309; }
+  .event-badge.error, .event-badge.invalid_signature, .event-badge.invalid_json, .event-badge.invalid_payload { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+  .event-body { margin-top: 6px; font-size: 12.5px; font-weight: 600; white-space: pre-wrap; word-break: break-word; }
+  .event-meta { margin-top: 5px; font-size: 11px; color: var(--muted); line-height: 1.5; word-break: break-word; }
+  .event-meta.error-text { color: var(--danger); }
+  .event-raw { margin-top: 6px; font-size: 10.5px; color: var(--muted-2); }
+  .event-raw summary { cursor: pointer; }
+  .event-raw pre { margin: 5px 0 0; padding: 7px 8px; border: 1px solid var(--border-soft); border-radius: 8px; background: #f8fafc; white-space: pre-wrap; word-break: break-all; font: 10px/1.5 'JetBrains Mono',monospace; }
   footer { margin-top: 34px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted-2); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
   @media (max-width: 880px) {
     .grid, .modules { grid-template-columns: 1fr; }
@@ -102,6 +123,8 @@
     .module { flex-direction: column; align-items: flex-start; }
     .module .btn { margin-left: 0; width: 100%; }
     .grid-2 { grid-template-columns: 1fr; }
+    .test-send .btn { width: 100%; }
+    .event-top time { margin-left: 0; width: 100%; }
   }
 </style>
 </head>
@@ -155,6 +178,28 @@
         <div id="mcpList"><p class="empty">Loading connections…</p></div>
       </div>
     </div>
+  </section>
+
+  <section class="card events-card">
+    <div class="card-head">
+      <div>
+        <h2>WaGate incoming messages</h2>
+        <p class="empty" style="margin:3px 0 0;">Webhook triggers and incoming WhatsApp messages received from WaGate.</p>
+      </div>
+      <div class="events-head-actions">
+        <span class="pill" id="waEventCount">0 triggers</span>
+        <button class="btn" type="button" id="refreshEvents">Refresh</button>
+      </div>
+    </div>
+    <div class="test-send">
+      <div class="field">
+        <label for="waTestTo">Test send to WhatsApp number (optional)</label>
+        <input id="waTestTo" type="tel" placeholder="919876543210 — leave empty to only verify token" />
+      </div>
+      <button class="btn primary" type="button" id="waTestSend">Test token &amp; send</button>
+    </div>
+    <div class="msg" id="waTestMsg"></div>
+    <div class="event-list" id="waEvents"><p class="empty">Loading incoming messages…</p></div>
   </section>
 
   <section class="modules">
@@ -246,8 +291,13 @@
           <div class="field"><label for="waVerifyToken">Verify token</label><input id="waVerifyToken" placeholder="your-verify-token" /></div>
         </div>
         <div class="webhook-box"><small style="font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-2);">Your receiving webhook</small><code id="waWebhook">—</code></div>
-        <div class="msg" id="waMsg"></div>
         <button class="btn primary" id="waSave">Save WaGate connection</button>
+        <div class="test-send" style="margin-top:2px;">
+          <div class="field"><label for="waModalTestTo">Test send to WhatsApp number (optional)</label><input id="waModalTestTo" type="tel" placeholder="919876543210 — leave empty to only verify token" /></div>
+          <button class="btn" type="button" id="waTestSendModal">Test token &amp; send</button>
+        </div>
+        <div class="msg" id="waTestMsgModal"></div>
+        <div class="msg" id="waMsg"></div>
         <div class="field" style="margin-top:8px;"><label for="waGroqKey">Groq API key</label><input id="waGroqKey" placeholder="gsk_..." /></div>
         <div class="field"><label for="waGroqModel">Groq model name</label><input id="waGroqModel" placeholder="meta-llama/llama-3.1-8b-instant" /></div>
         <button class="btn" id="waSaveGroq">Save AI model</button>
@@ -268,6 +318,8 @@
     'use strict';
     var auth = window.WA_AUTH;
     var started = false;
+    var eventsBusy = false;
+    var EVENTS_REFRESH_MS = 15000;
 
     function $(id) { return document.getElementById(id); }
     function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -287,6 +339,131 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
       }).then(function (res) { return res.json(); });
+    }
+
+    function apiJson(url, options) {
+      var opts = options || {};
+      var headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+      var s = auth && auth.session();
+      if (s && s.uid) {
+        headers['X-User-Id'] = s.uid;
+        headers['X-Session-Token'] = s.token || '';
+      }
+      var next = Object.assign({}, opts, { headers: headers });
+      return fetch(url, next).then(function (res) {
+        return res.json().catch(function () { return { ok: false, error: 'Bad response from server' }; });
+      });
+    }
+
+    function timeText(at) {
+      if (!at) return '';
+      var num = Number(at);
+      if (!num) return '';
+      var date = new Date(num * (num < 100000000000 ? 1000 : 1));
+      if (isNaN(date.getTime())) return '';
+      return date.toLocaleString();
+    }
+
+    function eventStatusLabel(status) {
+      var labels = {
+        replied: 'Replied',
+        ignored: 'Ignored',
+        duplicate: 'Duplicate',
+        unsubscribed: 'Unsubscribed',
+        invalid_signature: 'Bad signature',
+        invalid_json: 'Bad JSON',
+        invalid_payload: 'Bad payload',
+        error: 'Error'
+      };
+      return labels[status] || String(status || 'received');
+    }
+
+    function renderEvents(events) {
+      var box = $('waEvents');
+      if (!box) return;
+      var list = Array.isArray(events) ? events : [];
+      var countEl = $('waEventCount');
+      if (countEl) countEl.textContent = list.length + (list.length === 1 ? ' trigger' : ' triggers');
+      if (!list.length) {
+        box.innerHTML = '<p class="empty">No webhook triggers received yet. Copy your webhook URL into WaGate and send a test message from WaGate, then press Refresh.</p>';
+        return;
+      }
+      box.innerHTML = list.map(function (ev) {
+        var status = String(ev.status || 'ignored');
+        var badgeClass = status.replace(/[^a-z_]/g, '');
+        var sender = ev.sender ? String(ev.sender) : 'Unknown sender';
+        var bodyText = ev.text ? String(ev.text) : '';
+        if (ev.button) bodyText += (bodyText ? ' ' : '') + '[button: ' + ev.button + ']';
+        if (!bodyText) bodyText = '(no message text)';
+        var metaBits = [];
+        if (ev.agent) metaBits.push('Agent: ' + ev.agent);
+        if (ev.engine) metaBits.push('Engine: ' + ev.engine);
+        if (ev.replyCount != null) metaBits.push('Replies: ' + ev.replyCount);
+        if (ev.eventType) metaBits.push('Event: ' + ev.eventType);
+        if (ev.messageId) metaBits.push('ID: ' + ev.messageId);
+        var html = '<div class="event">' +
+          '<div class="event-top"><span class="event-badge ' + esc(badgeClass) + '">' + esc(eventStatusLabel(status)) + '</span>' +
+          '<strong>' + esc(sender) + '</strong>' +
+          '<time>' + esc(timeText(ev.at)) + '</time></div>' +
+          '<div class="event-body">' + esc(bodyText) + '</div>';
+        if (metaBits.length) html += '<div class="event-meta">' + esc(metaBits.join(' · ')) + '</div>';
+        if (ev.reason && status === 'ignored') html += '<div class="event-meta">' + esc(ev.reason) + '</div>';
+        if (ev.replyPreview) html += '<div class="event-meta">↪ ' + esc(ev.replyPreview) + '</div>';
+        if (ev.error) html += '<div class="event-meta error-text">' + esc(ev.error) + '</div>';
+        if (ev.payloadPreview) {
+          html += '<details class="event-raw"><summary>Raw webhook payload</summary><pre>' +
+            esc(ev.payloadPreview) + '</pre></details>';
+        }
+        return html + '</div>';
+      }).join('');
+    }
+
+    function loadEvents(quiet) {
+      if (eventsBusy) return;
+      var box = $('waEvents');
+      if (!quiet && box && !box.querySelector('.event')) {
+        box.innerHTML = '<p class="empty">Loading incoming messages…</p>';
+      }
+      eventsBusy = true;
+      apiJson('/api/wagate', { method: 'GET' }).then(function (data) {
+        eventsBusy = false;
+        if (!data.ok) {
+          if (box) box.innerHTML = '<p class="empty">' + esc(data.error || 'Could not load incoming messages.') + '</p>';
+          return;
+        }
+        renderEvents(data.events);
+      }).catch(function () {
+        eventsBusy = false;
+        if (box) box.innerHTML = '<p class="empty">Cannot reach the server while checking incoming messages.</p>';
+      });
+    }
+
+    function runWaTest(buttonId, messageId, toInputId, useDraft) {
+      var btn = $(buttonId);
+      var toEl = $(toInputId);
+      var s = auth && auth.session();
+      var to = toEl ? toEl.value.trim() : '';
+      var body = { action: 'test' };
+      var label = btn ? btn.textContent : 'Test token & send';
+      if (s && s.uid) { body.uid = s.uid; body.token = s.token; body.user = s; }
+      if (to) body.to = to;
+      if (useDraft) {
+        var draftUrl = $('waWagateUrl') ? $('waWagateUrl').value.trim() : '';
+        var draftToken = $('waWagateToken') ? $('waWagateToken').value.trim() : '';
+        if (draftUrl) body.wagateUrl = draftUrl;
+        if (draftToken) body.wagateToken = draftToken;
+      }
+      if (btn) { btn.disabled = true; btn.textContent = 'Testing…'; }
+      msg(messageId, to ? 'Checking WaGate token and sending test message…' : 'Checking WaGate token…', true);
+      apiJson('/api/wagate', { method: 'POST', body: JSON.stringify(body) }).then(function (data) {
+        if (btn) { btn.disabled = false; btn.textContent = label; }
+        if (data.ok) msg(messageId, data.message || 'WaGate token is valid.', true);
+        else msg(messageId, data.error || 'WaGate test failed.');
+        loadEvents(true);
+      }).catch(function () {
+        if (btn) { btn.disabled = false; btn.textContent = label; }
+        msg(messageId, 'Cannot reach the server to test WaGate.');
+      });
     }
 
     function applySession(data, target) {
@@ -341,6 +518,13 @@
       });
 
       $('openWa').addEventListener('click', function () { msg('waMsg', ''); open('waModal'); });
+      $('refreshEvents').addEventListener('click', function () { loadEvents(false); });
+      $('waTestSend').addEventListener('click', function () {
+        runWaTest('waTestSend', 'waTestMsg', 'waTestTo', false);
+      });
+      $('waTestSendModal').addEventListener('click', function () {
+        runWaTest('waTestSendModal', 'waTestMsgModal', 'waModalTestTo', true);
+      });
       $('mcpAuth').addEventListener('change', function () {
         $('oauthFields').style.display = $('mcpAuth').value === 'oauth' ? 'flex' : 'none';
       });
@@ -419,10 +603,17 @@
       if (!session || !session.uid || !session.token) return;
       started = true;
       render(session);
+      loadEvents(true);
+      if (!window.__waEventsTimer) {
+        window.__waEventsTimer = setInterval(function () {
+          if (!document.hidden && auth && auth.session()) loadEvents(true);
+        }, EVENTS_REFRESH_MS);
+      }
       post('session').then(function (data) {
         if (data.ok && data.session) {
           auth.save(data.session);
           render(data.session);
+          loadEvents(true);
         }
         // Keep the cached session if the network/serverless instance is cold;
         // never bounce the user back to the login screen unexpectedly.

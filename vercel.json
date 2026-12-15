@@ -9,6 +9,7 @@
     "api/templates.py": { "includeFiles": "core.py" },
     "api/send_template.py": { "includeFiles": "core.py" },
     "api/knowledge.py": { "includeFiles": "core.py" },
+    "api/wagate.py": { "includeFiles": "core.py" },
     "api/auth/register.py": { "includeFiles": "core.py" },
     "api/auth/login.py": { "includeFiles": "core.py" },
     "api/auth/session.py": { "includeFiles": "core.py" },

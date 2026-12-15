@@ -1608,6 +1608,178 @@ def _wagate_post(payload: Dict[str, Any]) -> None:
         print("WAGATE send error:", exc)
 
 
+def _response_detail(response: Any) -> str:
+    """Best-effort short error/message text from a requests response."""
+    try:
+        data = response.json()
+        if isinstance(data, dict):
+            for key in ("error", "message", "detail", "msg"):
+                value = data.get(key)
+                if isinstance(value, dict):
+                    value = value.get("message") or value.get("detail") or json.dumps(value, ensure_ascii=False)
+                if value:
+                    return str(value)[:240]
+        return json.dumps(data, ensure_ascii=False)[:240]
+    except Exception:
+        return str(getattr(response, "text", "") or "").strip()[:240]
+
+
+def _wagate_test(
+    to: str = "",
+    message: str = "",
+    base_url: Optional[str] = None,
+    token: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Validate the WaGate token via /devices and optionally send a test message."""
+    base = str(
+        base_url if base_url and str(base_url).strip() else WA_API_URL
+        or "https://wagate.opendrap.website/v1"
+    ).strip().rstrip("/")
+    api_token = str(token if token is not None else WA_API_TOKEN or "").strip()
+    if not api_token:
+        return {
+            "ok": False,
+            "tokenValid": False,
+            "stage": "config",
+            "error": "WaGate token is missing. Save your token first.",
+        }
+    headers = {
+        "Authorization": f"Bearer {api_token}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+    try:
+        response = requests.get(f"{base}/devices", headers=headers, timeout=12)
+    except Exception as exc:
+        return {
+            "ok": False,
+            "tokenValid": False,
+            "stage": "devices",
+            "error": f"Could not reach WaGate at {base}: {str(exc)[:200]}",
+        }
+    if not response.ok:
+        detail = _response_detail(response)
+        return {
+            "ok": False,
+            "tokenValid": response.status_code not in (401, 403),
+            "httpStatus": response.status_code,
+            "stage": "devices",
+            "error": f"WaGate rejected the token or URL (HTTP {response.status_code})"
+            + (f": {detail}" if detail else ""),
+        }
+    try:
+        payload = response.json()
+    except Exception:
+        payload = {}
+    if isinstance(payload, dict):
+        raw_devices = payload.get("devices")
+        if not isinstance(raw_devices, list):
+            raw_devices = payload.get("data") if isinstance(payload.get("data"), list) else []
+    elif isinstance(payload, list):
+        raw_devices = payload
+    else:
+        raw_devices = []
+    devices: List[Dict[str, str]] = []
+    connected_devices: List[Dict[str, str]] = []
+    for item in raw_devices:
+        if not isinstance(item, dict):
+            continue
+        status = str(item.get("status") or item.get("state") or "").strip()
+        device = {
+            "id": str(item.get("id") or item.get("deviceId") or item.get("name") or ""),
+            "name": str(item.get("name") or item.get("id") or ""),
+            "status": status or "unknown",
+        }
+        devices.append(device)
+        if status.lower() in ("connected", "online", "open", "ready", "active"):
+            connected_devices.append(device)
+    selected = (connected_devices or devices or [{}])[0]
+    configured_device = WA_DEVICE_ID.strip() if WA_DEVICE_ID else ""
+    device_id = configured_device or str(selected.get("id") or "")
+    result: Dict[str, Any] = {
+        "ok": True,
+        "tokenValid": True,
+        "httpStatus": response.status_code,
+        "devices": devices[:20],
+        "connected": bool(connected_devices),
+        "deviceId": device_id,
+        "deviceName": str(selected.get("name") or ""),
+        "deviceStatus": str(selected.get("status") or ""),
+    }
+    test_to = str(to or "").strip()
+    if not device_id:
+        result.update({
+            "ok": not bool(test_to),
+            "stage": "device",
+            "warning": "Token is valid, but no WhatsApp device is connected.",
+            "message": "Token is valid, but no WhatsApp device is connected. Pair a device in WaGate first.",
+        })
+        if test_to:
+            result["error"] = result["message"]
+        return result
+    if not test_to:
+        result["message"] = (
+            f"Token is valid — connected to WaGate "
+            f"({len(devices)} device(s) found)."
+        )
+        return result
+    number = _wa_number(test_to)
+    body = str(message or "").strip() or (
+        "Hello! This is a test message from DAM WhatsApp Agent. "
+        "Your WaGate connection is working."
+    )
+    send_url = f"{base}/devices/{quote(str(device_id), safe='')}/messages"
+    try:
+        sent = requests.post(
+            send_url,
+            json={"to": number, "text": body},
+            headers=headers,
+            timeout=15,
+        )
+    except Exception as exc:
+        result.update({
+            "ok": False,
+            "sent": False,
+            "stage": "send",
+            "to": number,
+            "error": f"WaGate token is valid, but the test message could not be sent: {str(exc)[:200]}",
+        })
+        return result
+    if not sent.ok:
+        detail = _response_detail(sent)
+        result.update({
+            "ok": False,
+            "sent": False,
+            "stage": "send",
+            "to": number,
+            "sendHttpStatus": sent.status_code,
+            "error": f"WaGate token is valid, but sending failed (HTTP {sent.status_code})"
+            + (f": {detail}" if detail else ""),
+        })
+        return result
+    try:
+        send_data = sent.json()
+    except Exception:
+        send_data = {}
+    message_id = ""
+    if isinstance(send_data, dict):
+        message_id = str(
+            send_data.get("message_id") or send_data.get("messageId") or send_data.get("id") or ""
+        )
+        nested = send_data.get("data")
+        if not message_id and isinstance(nested, dict):
+            message_id = str(nested.get("message_id") or nested.get("id") or "")
+    result.update({
+        "ok": True,
+        "sent": True,
+        "to": number,
+        "sendHttpStatus": sent.status_code,
+        "messageId": message_id,
+        "message": f"Token is valid and test message sent to {number}.",
+    })
+    return result
+
+
 def send_text(to: str, body: str) -> None:
     _wagate_post({"to": _wa_number(to), "text": body})
 
@@ -2134,6 +2306,111 @@ def verify_webhook_signature(raw_body: bytes, signature: str, secret: Optional[s
 
 
 # --------------------------------------------------------------------------
+# Incoming WaGate webhook / trigger log (per user, durable)
+# --------------------------------------------------------------------------
+
+_WAGATE_EVENTS_MEMORY: Dict[str, List[Dict[str, Any]]] = {}
+_WAGATE_EVENTS_FILE = os.path.join(DATA_DIR, "wagate_events.json")
+_WAGATE_EVENTS_LIMIT = 100
+
+
+def _normalise_wagate_events(raw: Any) -> List[Dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    events = [item for item in raw if isinstance(item, dict)]
+    return events[:_WAGATE_EVENTS_LIMIT]
+
+
+def _load_wagate_events(scope: str) -> List[Dict[str, Any]]:
+    scope = str(scope or "global")
+    raw = _db_load_state(f"wagate_events:{scope}")
+    if not isinstance(raw, list):
+        raw = _redis_get(f"wa:wagate_events:{scope}")
+    if not isinstance(raw, list):
+        raw = None
+        try:
+            with open(_WAGATE_EVENTS_FILE, encoding="utf-8") as handle:
+                disk = json.load(handle)
+            if isinstance(disk, dict) and scope in disk:
+                raw = disk.get(scope)
+        except Exception:
+            raw = None
+    if not isinstance(raw, list):
+        raw = _WAGATE_EVENTS_MEMORY.get(scope) or []
+    events = _normalise_wagate_events(raw)
+    _WAGATE_EVENTS_MEMORY[scope] = events
+    return events
+
+
+def _save_wagate_events(scope: str, events: List[Dict[str, Any]]) -> None:
+    scope = str(scope or "global")
+    events = _normalise_wagate_events(events)
+    _WAGATE_EVENTS_MEMORY[scope] = events
+    _db_save_state(f"wagate_events:{scope}", events)
+    _redis_set(f"wa:wagate_events:{scope}", events)
+    try:
+        disk: Dict[str, Any] = {}
+        if os.path.exists(_WAGATE_EVENTS_FILE):
+            with open(_WAGATE_EVENTS_FILE, encoding="utf-8") as handle:
+                loaded = json.load(handle)
+            if isinstance(loaded, dict):
+                disk = loaded
+        disk[scope] = events
+        with open(_WAGATE_EVENTS_FILE, "w", encoding="utf-8") as handle:
+            json.dump(disk, handle, ensure_ascii=False, indent=2)
+    except Exception as exc:
+        print("Could not write WaGate events file:", str(exc)[:160])
+
+
+def _list_wagate_events(scope: str, limit: int = 50) -> List[Dict[str, Any]]:
+    limit = max(1, min(int(limit or 50), _WAGATE_EVENTS_LIMIT))
+    return _load_wagate_events(scope)[:limit]
+
+
+def _record_wagate_event(scope: str, fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    scope = str(scope or "global")
+    events = _load_wagate_events(scope)
+    entry: Dict[str, Any] = {
+        "id": f"evt_{secrets.token_hex(5)}",
+        "at": time.time(),
+        "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    entry.update(fields)
+    events = [entry] + events
+    _save_wagate_events(scope, events[: _WAGATE_EVENTS_LIMIT])
+    return entry
+
+
+def _safe_record_wagate_event(scope: str, **fields: Any) -> None:
+    try:
+        _record_wagate_event(scope, fields)
+    except Exception as exc:  # logging must never break webhook delivery
+        print("Could not record WaGate event:", str(exc)[:160])
+
+
+def _payload_preview(value: Any, limit: int = 600) -> str:
+    try:
+        if isinstance(value, (dict, list)):
+            text = json.dumps(value, ensure_ascii=False)
+        elif isinstance(value, bytes):
+            text = value.decode("utf-8", errors="replace")
+        else:
+            text = str(value or "")
+    except Exception:
+        text = str(value)
+    return text[:limit]
+
+
+def _reply_preview(replies: Optional[List[Dict[str, Any]]]) -> str:
+    for reply in replies or []:
+        if isinstance(reply, dict):
+            body = reply.get("body") or reply.get("text") or ""
+            if body:
+                return str(body)[:500]
+    return ""
+
+
+# --------------------------------------------------------------------------
 # HTTP routing (shared by Vercel handlers and dev_server.py)
 # --------------------------------------------------------------------------
 
@@ -2325,6 +2602,65 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             return respond(200, {"ok": True, "sent": True})
         return respond(405, {"ok": False, "error": "method not allowed"})
 
+    # ---------------- WaGate incoming event log + test token/send ----------------
+    if segment == "wagate" and not is_auth_path:
+        payload: Dict[str, Any] = {}
+        if method == "POST":
+            try:
+                payload = json.loads(body.decode("utf-8") or "{}")
+            except Exception:
+                return respond(400, {"ok": False, "error": "invalid json"})
+            if not isinstance(payload, dict):
+                return respond(400, {"ok": False, "error": "invalid payload"})
+        users = _load_users()
+        uid_key, user = _auth_user(payload, headers, users)
+        if not user:
+            return respond(401, {"ok": False, "error": "invalid session"})
+        activate_user_config(uid_key, user)
+        if method == "GET":
+            try:
+                limit = int((query.get("limit") or ["50"])[0])
+            except Exception:
+                limit = 50
+            cfg = user.get("config") or {}
+            return respond(200, {
+                "ok": True,
+                "events": _list_wagate_events(uid_key, limit),
+                "total": len(_load_wagate_events(uid_key)),
+                "configured": bool(cfg.get("wagateToken")),
+                "wagateUrl": cfg.get("wagateUrl") or "",
+                "webhookUrl": user.get("webhookUrl") or _webhook_url(uid_key, headers),
+                "storage": "postgres" if _HAVE_POSTGRES and DATABASE_URL else (
+                    "redis" if _redis_available() else "local"
+                ),
+            })
+        if method != "POST":
+            return respond(405, {"ok": False, "error": "method not allowed"})
+        action = str(payload.get("action") or "test").strip().lower()
+        if action in ("events", "list", "log"):
+            try:
+                limit = int(payload.get("limit") or 50)
+            except Exception:
+                limit = 50
+            return respond(200, {
+                "ok": True,
+                "events": _list_wagate_events(uid_key, limit),
+                "total": len(_load_wagate_events(uid_key)),
+            })
+        if action in ("test", "test-send", "test_send", "validate", "send-test", "send_test"):
+            base_override = str(payload.get("wagateUrl") or "").strip() or None
+            token_override = payload.get("wagateToken")
+            if not isinstance(token_override, str) or not token_override.strip():
+                token_override = None
+            result = _wagate_test(
+                to=str(payload.get("to") or "").strip(),
+                message=str(payload.get("message") or ""),
+                base_url=base_override,
+                token=token_override,
+            )
+            return respond(200 if result.get("ok") else 400, result)
+        return respond(400, {"ok": False, "error": "unknown action"})
+
     # ---------------- WhatsApp / WAGATE webhook ----------------
     if segment == "webhook":
         if method == "GET":
@@ -2335,27 +2671,115 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 return 200, {**CORS_HEADERS, "Content-Type": "text/plain"}, challenge.encode()
             return 403, {**CORS_HEADERS, "Content-Type": "text/plain"}, b"forbidden"
         if method == "POST":
+            event_scope = uid_path or CONFIG_OVERRIDE.get("uid") or "global"
             signature = _header(headers, "x-signature")
             if not verify_webhook_signature(body, signature):
+                _safe_record_wagate_event(
+                    event_scope,
+                    status="invalid_signature",
+                    error="X-Signature did not match the webhook secret.",
+                    payloadPreview=_payload_preview(body),
+                )
                 return respond(401, {"ok": False, "error": "invalid signature"})
             try:
                 data = json.loads(body.decode("utf-8") or "{}")
             except Exception:
+                _safe_record_wagate_event(
+                    event_scope,
+                    status="invalid_json",
+                    error="Webhook body was not valid JSON.",
+                    payloadPreview=_payload_preview(body),
+                )
                 return respond(400, {"ok": False, "error": "invalid json"})
             if not isinstance(data, dict):
+                _safe_record_wagate_event(
+                    event_scope,
+                    status="invalid_payload",
+                    error="Webhook JSON payload was not an object.",
+                    payloadPreview=_payload_preview(data),
+                )
                 return respond(400, {"ok": False, "error": "invalid payload"})
+            preview = _payload_preview(data)
+            event_type = str(data.get("event") or data.get("type") or "")[:80]
             sender, msg_id, text, button = parse_incoming(data)
             if not sender or (not text and not button):
+                reason = "Non-message event" if event_type else "No sender or message text found"
+                _safe_record_wagate_event(
+                    event_scope,
+                    status="ignored",
+                    reason=reason,
+                    eventType=event_type,
+                    sender=str(sender or ""),
+                    messageId=str(msg_id or ""),
+                    text=str(text or "")[:1000],
+                    button=str(button or ""),
+                    payloadPreview=preview,
+                )
                 return respond(200, {"ok": True, "ignored": True})
             if _seen(msg_id):
+                _safe_record_wagate_event(
+                    event_scope,
+                    status="duplicate",
+                    reason="Duplicate message ignored",
+                    eventType=event_type,
+                    sender=str(sender or ""),
+                    messageId=str(msg_id or ""),
+                    text=str(text or "")[:1000],
+                    button=str(button or ""),
+                    payloadPreview=preview,
+                )
                 return respond(200, {"ok": True, "duplicate": True})
             if not button:
                 button = button_from_text(sender, text)
             if (text or "").strip().lower() in STOP_WORDS:
-                send_text(sender, "You've been unsubscribed. Reply START anytime to reconnect.")
+                unsubscribe_reply = "You've been unsubscribed. Reply START anytime to reconnect."
+                send_text(sender, unsubscribe_reply)
+                _safe_record_wagate_event(
+                    event_scope,
+                    status="unsubscribed",
+                    reason="Stop request received",
+                    eventType=event_type,
+                    sender=str(sender or ""),
+                    messageId=str(msg_id or ""),
+                    text=str(text or "")[:1000],
+                    button=str(button or ""),
+                    replyCount=1,
+                    replyPreview=unsubscribe_reply,
+                    payloadPreview=preview,
+                )
                 return respond(200, {"ok": True})
-            result = build_reply(sender, text, button)
-            deliver(sender, result["replies"])
+            try:
+                result = build_reply(sender, text, button)
+                deliver(sender, result["replies"])
+            except Exception as exc:
+                _safe_record_wagate_event(
+                    event_scope,
+                    status="error",
+                    reason="Failed to generate or send reply",
+                    error=str(exc)[:240],
+                    eventType=event_type,
+                    sender=str(sender or ""),
+                    messageId=str(msg_id or ""),
+                    text=str(text or "")[:1000],
+                    button=str(button or ""),
+                    payloadPreview=preview,
+                )
+                print("WaGate webhook processing error:", str(exc)[:200])
+                return respond(500, {"ok": False, "error": "processing failed"})
+            _safe_record_wagate_event(
+                event_scope,
+                status="replied",
+                eventType=event_type,
+                sender=str(sender or ""),
+                messageId=str(msg_id or ""),
+                text=str(text or "")[:1000],
+                button=str(button or ""),
+                agent=result["agent"]["id"],
+                engine=result["engine"],
+                replyCount=len(result["replies"]),
+                replyPreview=_reply_preview(result["replies"]),
+                payloadPreview=preview,
+            )
             return respond(200, {
                 "ok": True,
                 "agent": result["agent"]["id"],

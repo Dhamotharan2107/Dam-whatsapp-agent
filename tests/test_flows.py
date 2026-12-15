@@ -15,6 +15,17 @@ def reply(text="", button=None, user="tester"):
     return core.build_reply(user, text, button)
 
 
+class FakeResponse:
+    def __init__(self, status_code, payload=None):
+        self.status_code = status_code
+        self._payload = payload if payload is not None else {}
+        self.ok = 200 <= status_code < 400
+        self.text = json.dumps(self._payload)
+
+    def json(self):
+        return self._payload
+
+
 class AgentStateTests(unittest.TestCase):
     def setUp(self):
         core.reset_state()
@@ -134,10 +145,10 @@ class HttpTests(unittest.TestCase):
         core.reset_state()
         core._SESSIONS.clear()
 
-    def call(self, method, path, payload=None, query=None):
+    def call(self, method, path, payload=None, query=None, headers=None):
         body = json.dumps(payload).encode() if payload is not None else b""
-        status, headers, raw = core.route(method, path, query or {}, body)
-        return status, headers, json.loads(raw.decode()) if raw else None
+        status, headers_out, raw = core.route(method, path, query or {}, body, headers)
+        return status, headers_out, json.loads(raw.decode()) if raw else None
 
     def test_agent_endpoint(self):
         status, _, data = self.call("GET", "/api/agent")
@@ -179,6 +190,127 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(sender, "919999999999")
         self.assertEqual(text, "hi")
         self.assertIsNone(button)
+
+    def _cleanup_events(self, scope):
+        core._WAGATE_EVENTS_MEMORY.pop(scope, None)
+        path = core._WAGATE_EVENTS_FILE
+        try:
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as handle:
+                    data = json.load(handle)
+                if isinstance(data, dict) and scope in data:
+                    data.pop(scope, None)
+                    with open(path, "w", encoding="utf-8") as handle:
+                        json.dump(data, handle, ensure_ascii=False, indent=2)
+        except Exception:
+            pass
+
+    def _fake_user(self, uid, token="tok-test", wagate_token="wg-secret"):
+        return {
+            uid: {
+                "uid": uid,
+                "email": f"{uid}@example.com",
+                "sessionToken": token,
+                "config": {
+                    "wagateUrl": "https://wagate.test/v1",
+                    "wagateToken": wagate_token,
+                    "groqKey": "",
+                    "groqModel": "meta-llama/llama-3.1-8b-instant",
+                },
+                "mcpServers": [],
+            }
+        }
+
+    def test_webhook_event_log_visible_for_authenticated_user(self):
+        uid = "uidtestevt901"
+        self.addCleanup(self._cleanup_events, uid)
+        payload = {
+            "event": "message.received",
+            "from": "919888777666",
+            "message": "hi",
+            "message_id": "msg.test.evt.1",
+        }
+        with mock.patch.object(core, "activate_user_config", lambda *a, **k: None), \
+                mock.patch.object(core, "deliver", lambda *a, **k: None):
+            status, _, data = self.call("POST", f"/{uid}/webhook", payload)
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+
+        users = self._fake_user(uid)
+        with mock.patch.object(core, "_load_users", return_value=users), \
+                mock.patch.object(core, "_save_config", lambda *a, **k: None):
+            status, _, data = self.call(
+                "GET", "/api/wagate",
+                headers={"X-User-Id": uid, "X-Session-Token": "tok-test"},
+            )
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["events"])
+        event = data["events"][0]
+        self.assertEqual(event["status"], "replied")
+        self.assertEqual(event["sender"], "919888777666")
+        self.assertEqual(event["text"], "hi")
+        self.assertTrue(event["replyPreview"])
+
+    def test_wagate_endpoint_requires_auth(self):
+        status, _, data = self.call("GET", "/api/wagate")
+        self.assertEqual(status, 401)
+        self.assertFalse(data["ok"])
+
+    def test_wagate_token_check_and_test_send(self):
+        uid = "uidtestwg801"
+        users = self._fake_user(uid)
+        auth_headers = {"X-User-Id": uid, "X-Session-Token": "tok-test"}
+        devices_response = FakeResponse(200, {
+            "devices": [{"id": "dev-1", "name": "Main", "status": "connected"}],
+        })
+        send_response = FakeResponse(200, {"id": "wa-msg-1"})
+        with mock.patch.object(core, "_load_users", return_value=users), \
+                mock.patch.object(core, "_save_config", lambda *a, **k: None), \
+                mock.patch.object(core.requests, "get", return_value=devices_response) as get_mock, \
+                mock.patch.object(core.requests, "post", return_value=send_response) as post_mock:
+            status, _, data = self.call(
+                "POST", "/api/wagate",
+                {"action": "test", "to": "+91 98765 43210"},
+                headers=auth_headers,
+            )
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["tokenValid"])
+        self.assertTrue(data["sent"])
+        self.assertEqual(data["to"], "919876543210")
+        self.assertEqual(data["messageId"], "wa-msg-1")
+        get_mock.assert_called_once()
+        self.assertEqual(get_mock.call_args.args[0], "https://wagate.test/v1/devices")
+        self.assertEqual(
+            get_mock.call_args.kwargs["headers"]["Authorization"],
+            "Bearer wg-secret",
+        )
+        post_mock.assert_called_once()
+        self.assertEqual(
+            post_mock.call_args.args[0],
+            "https://wagate.test/v1/devices/dev-1/messages",
+        )
+        self.assertEqual(post_mock.call_args.kwargs["json"]["to"], "919876543210")
+
+    def test_wagate_invalid_token_reports_error(self):
+        uid = "uidtestwg802"
+        users = self._fake_user(uid)
+        auth_headers = {"X-User-Id": uid, "X-Session-Token": "tok-test"}
+        with mock.patch.object(core, "_load_users", return_value=users), \
+                mock.patch.object(core, "_save_config", lambda *a, **k: None), \
+                mock.patch.object(
+                    core.requests, "get",
+                    return_value=FakeResponse(401, {"error": "invalid token"}),
+                ):
+            status, _, data = self.call(
+                "POST", "/api/wagate", {"action": "test"}, headers=auth_headers,
+            )
+        self.assertEqual(status, 400)
+        self.assertFalse(data["ok"])
+        self.assertFalse(data["tokenValid"])
+        self.assertIn("401", data["error"])
+        self.assertIn("invalid token", data["error"])
 
 
 class RetrievalTests(unittest.TestCase):
