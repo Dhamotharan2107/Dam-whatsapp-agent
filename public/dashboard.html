@@ -57,9 +57,38 @@
   .mcp-item strong { flex: 1; }
   .mcp-item .transport { font: 10px 'JetBrains Mono',monospace; color: var(--muted-2); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
   .empty { font-size: 12px; color: var(--muted-2); }
+  .modules { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 22px; }
+  .module { border: 1px solid var(--border); background: #fff; border-radius: 16px; padding: 20px; display: flex; align-items: center; gap: 14px; box-shadow: 0 16px 40px -32px rgba(15,23,42,.5); }
+  .module .ico { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; flex: none; background: #e8f7f1; color: var(--accent); }
+  .module h3 { margin: 0; font-size: 15px; }
+  .module p { margin: 5px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+  .module .btn { margin-left: auto; flex: none; }
+  .overlay { position: fixed; inset: 0; z-index: 100; background: rgba(15,23,42,.45); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto; }
+  .overlay[hidden] { display: none !important; }
+  .modal { width: 100%; max-width: 540px; max-height: calc(100vh - 32px); overflow-y: auto; border: 1px solid var(--border); border-radius: 16px; background: #fff; box-shadow: var(--shadow); }
+  .modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 0; }
+  .modal-head h3 { margin: 0; font-size: 16px; }
+  .modal-head p { margin: 5px 0 0; font-size: 11.5px; color: var(--muted); }
+  .modal-close { border: 1px solid var(--border); background: #f3f6fb; color: var(--muted); width: 28px; height: 28px; border-radius: 8px; }
+  .modal-body { padding: 16px 20px; display: flex; flex-direction: column; gap: 11px; }
+  .modal-foot { padding: 0 20px 20px; display: flex; gap: 8px; }
+  .modal-foot .btn { flex: 1; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 10px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--muted-2); }
+  .field input, .field select { width: 100%; border: 1px solid var(--border); background: #f9fbfe; border-radius: 9px; padding: 9px 11px; font-size: 12.5px; }
+  .field small { font-size: 10px; color: var(--muted-2); }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .msg { min-height: 15px; font-size: 11.5px; color: var(--danger); }
+  .msg.ok { color: var(--accent); }
+  .server-row { display: flex; align-items: center; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border-soft); font-size: 12px; }
+  .server-row:last-child { border-bottom: 0; }
+  .server-row strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .server-row .transport { font: 10px 'JetBrains Mono',monospace; color: var(--muted-2); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
+  .webhook-box { padding: 10px; border: 1px dashed #9fd8c4; border-radius: 10px; background: #f0fbf7; }
+  .webhook-box code { display: block; font: 10.5px/1.6 'JetBrains Mono',monospace; color: #0b7d5e; word-break: break-all; }
   footer { margin-top: 34px; padding-top: 18px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted-2); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
   @media (max-width: 880px) {
-    .grid { grid-template-columns: 1fr; }
+    .grid, .modules { grid-template-columns: 1fr; }
     .actions { grid-template-columns: 1fr 1fr; }
     .stats { grid-template-columns: 1fr 1fr; }
   }
@@ -68,6 +97,9 @@
     .actions, .stats { grid-template-columns: 1fr; }
     .wrap { padding: 24px 14px 44px; }
     .nav-actions { flex-direction: column; }
+    .module { flex-direction: column; align-items: flex-start; }
+    .module .btn { margin-left: 0; width: 100%; }
+    .grid-2 { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -121,6 +153,25 @@
     </div>
   </section>
 
+  <section class="modules">
+    <div class="module">
+      <div class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8 7.5 10.8 16M16 7.5 13.2 16M8.4 6h7.2"/></svg></div>
+      <div>
+        <h3>Multi-MCP Connect</h3>
+        <p>Add MCP server URLs with Bearer token or OAuth 2.0, then test each connection.</p>
+      </div>
+      <button class="btn primary" id="openMcp">Configure</button>
+    </div>
+    <div class="module">
+      <div class="ico"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-3.8-.9L3 21l1.9-4.9A8.4 8.4 0 0 1 3.6 11 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5Z"/></svg></div>
+      <div>
+        <h3>WhatsApp Automation</h3>
+        <p>Configure WaGate sending, your unique webhook, verify token and Groq AI model.</p>
+      </div>
+      <button class="btn primary" id="openWa">Configure</button>
+    </div>
+  </section>
+
   <section class="actions">
     <a class="action" href="workflow-builder.html">
       <div class="ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="5" cy="6" r="2.4"/><circle cx="19" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M7 7.5 10 16M17 7.5 14 16"/></svg></div>
@@ -139,6 +190,68 @@
     </a>
   </section>
 
+  <!-- Multi-MCP modal -->
+  <div class="overlay" id="mcpModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mcpModalTitle">
+      <div class="modal-head">
+        <div><h3 id="mcpModalTitle">Multi-MCP Connect</h3><p>Add as many MCP servers as you need. Choose no auth, Bearer token or OAuth 2.0.</p></div>
+        <button class="modal-close" data-close="mcpModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="grid-2">
+          <div class="field"><label for="mcpName">Connection name</label><input id="mcpName" placeholder="Filesystem MCP" /></div>
+          <div class="field"><label for="mcpTransport">Transport</label><select id="mcpTransport"><option value="http">HTTP / Streamable HTTP</option><option value="sse">SSE</option><option value="stdio">stdio / local command</option></select></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label for="mcpAuth">Authentication</label><select id="mcpAuth"><option value="none">No auth</option><option value="bearer">Bearer token</option><option value="oauth">OAuth 2.0</option></select></div>
+          <div class="field"><label for="mcpToken">Bearer / access token</label><input id="mcpToken" placeholder="token (optional)" /></div>
+        </div>
+        <div class="field"><label for="mcpUrl">Server URL</label><input id="mcpUrl" placeholder="https://mcp.example.com/mcp" /></div>
+        <div class="field"><label for="mcpCommand">Local command (stdio)</label><input id="mcpCommand" placeholder="npx -y @modelcontextprotocol/server-filesystem /data" /></div>
+        <div id="oauthFields" style="display:none;flex-direction:column;gap:11px;">
+          <div class="grid-2">
+            <div class="field"><label for="mcpTokenUrl">OAuth token URL</label><input id="mcpTokenUrl" placeholder="https://auth.example.com/oauth/token" /></div>
+            <div class="field"><label for="mcpScope">Scope (optional)</label><input id="mcpScope" placeholder="mcp.read mcp.write" /></div>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label for="mcpClientId">Client ID</label><input id="mcpClientId" placeholder="client-id" /></div>
+            <div class="field"><label for="mcpClientSecret">Client secret</label><input id="mcpClientSecret" placeholder="client-secret" /></div>
+          </div>
+        </div>
+        <div class="field"><label>Connected servers</label><div id="dashMcpList"><p class="empty">Loading…</p></div></div>
+        <div class="msg" id="mcpMsg"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" data-close="mcpModal">Close</button>
+        <button class="btn primary" id="mcpSave">Add connection</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WhatsApp automation modal -->
+  <div class="overlay" id="waModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="waModalTitle">
+      <div class="modal-head">
+        <div><h3 id="waModalTitle">WhatsApp Automation</h3><p>Configure WaGate delivery, your webhook and the Groq AI model.</p></div>
+        <button class="modal-close" data-close="waModal" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="field"><label for="waWagateUrl">WaGate URL</label><input id="waWagateUrl" placeholder="https://wagate.opendrap.website/v1" /></div>
+        <div class="grid-2">
+          <div class="field"><label for="waWagateToken">WaGate token</label><input id="waWagateToken" placeholder="your-wagate-token" /></div>
+          <div class="field"><label for="waVerifyToken">Verify token</label><input id="waVerifyToken" placeholder="your-verify-token" /></div>
+        </div>
+        <div class="webhook-box"><small style="font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-2);">Your receiving webhook</small><code id="waWebhook">—</code></div>
+        <div class="msg" id="waMsg"></div>
+        <button class="btn primary" id="waSave">Save WaGate connection</button>
+        <div class="field" style="margin-top:8px;"><label for="waGroqKey">Groq API key</label><input id="waGroqKey" placeholder="gsk_..." /></div>
+        <div class="field"><label for="waGroqModel">Groq model name</label><input id="waGroqModel" placeholder="meta-llama/llama-3.1-8b-instant" /></div>
+        <button class="btn" id="waSaveGroq">Save AI model</button>
+      </div>
+      <div class="modal-foot"><button class="btn" data-close="waModal">Done</button></div>
+    </div>
+  </div>
+
   <footer>
     <span>Dhamotharan N · AI &amp; Backend Engineer</span>
     <span>Python · Groq · WaGate · MCP · WhatsApp automation</span>
@@ -155,6 +268,52 @@
 
     function $(id) { return document.getElementById(id); }
     function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+    function msg(id, text, ok) {
+      var el = $(id);
+      if (!el) return;
+      el.textContent = text || '';
+      el.className = 'msg' + (ok ? ' ok' : '');
+    }
+
+    function post(action, extra) {
+      var body = Object.assign({ action: action }, extra || {});
+      var s = auth.session();
+      if (s && s.uid) { body.uid = s.uid; body.token = s.token; body.user = s; }
+      return fetch('/api/auth/' + action, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      }).then(function (res) { return res.json(); });
+    }
+
+    function applySession(data, target) {
+      if (!data.ok) { msg(target, data.error || 'Request failed'); return false; }
+      if (data.session) { auth.save(data.session); render(data.session); }
+      msg(target, data.message || 'Saved', true);
+      return true;
+    }
+
+    function renderServers(s) {
+      var servers = Array.isArray(s.mcpServers) ? s.mcpServers : [];
+      $('mcpStatus').textContent = String(servers.length);
+
+      var summary = servers.length
+        ? servers.map(function (m) {
+            return '<div class="mcp-item"><strong>' + esc(m.name) + '</strong><span class="transport">' + esc(m.transport || 'http') + '</span><span class="transport">' + esc(m.authType || (m.token ? 'bearer' : 'none')) + '</span></div>';
+          }).join('')
+        : '<p class="empty">No MCP servers connected yet.</p>';
+      $('mcpList').innerHTML = summary;
+
+      var detailed = servers.length
+        ? servers.map(function (m) {
+            return '<div class="server-row" data-mcp="' + esc(m.id) + '"><strong>' + esc(m.name) + '</strong>' +
+              '<span class="transport">' + esc(m.transport || 'http') + '</span>' +
+              '<button class="btn" type="button" data-mcp-act="test">Test</button>' +
+              '<button class="btn" type="button" data-mcp-act="delete">Delete</button></div>';
+          }).join('')
+        : '<p class="empty">None yet. Add a connection above.</p>';
+      $('dashMcpList').innerHTML = detailed;
+    }
 
     function render(s) {
       $('userName').textContent = s.name || s.email || 'there';
@@ -164,16 +323,25 @@
       var cfg = s.config || {};
       $('wagateUrl').textContent = cfg.wagateUrl || '—';
       $('webhookUrl').textContent = s.webhookUrl || '';
+      $('waWebhook').textContent = s.webhookUrl || '—';
       $('wagateStatus').textContent = cfg.wagateToken ? 'Ready' : 'Missing';
       $('groqStatus').textContent = cfg.groqKey ? 'Ready' : 'Missing';
-      var servers = Array.isArray(s.mcpServers) ? s.mcpServers : [];
-      $('mcpStatus').textContent = String(servers.length);
-      $('mcpList').innerHTML = servers.length
-        ? servers.map(function (m) {
-            return '<div class="mcp-item"><strong>' + esc(m.name) + '</strong><span class="transport">' + esc(m.transport || 'http') + '</span></div>';
-          }).join('')
-        : '<p class="empty">No MCP servers connected yet. Add them in the workflow builder.</p>';
+      if (!$('waWagateUrl').value) $('waWagateUrl').value = cfg.wagateUrl || '';
+      if (!$('waVerifyToken').value) $('waVerifyToken').value = cfg.verifyToken || '';
+      $('waGroqModel').value = cfg.groqModel || 'meta-llama/llama-3.1-8b-instant';
+      renderServers(s);
     }
+
+    function open(id) { $(id).hidden = false; }
+    document.querySelectorAll('[data-close]').forEach(function (btn) {
+      btn.addEventListener('click', function () { $(btn.getAttribute('data-close')).hidden = true; });
+    });
+
+    $('openMcp').addEventListener('click', function () { msg('mcpMsg', ''); open('mcpModal'); });
+    $('openWa').addEventListener('click', function () { msg('waMsg', ''); open('waModal'); });
+    $('mcpAuth').addEventListener('change', function () {
+      $('oauthFields').style.display = $('mcpAuth').value === 'oauth' ? 'flex' : 'none';
+    });
 
     $('copyWebhook').addEventListener('click', function () {
       var value = $('webhookUrl').textContent.trim();
@@ -182,17 +350,68 @@
       else $('copyWebhook').textContent = 'Copy the URL above';
     });
 
+    $('mcpSave').addEventListener('click', function () {
+      var transport = $('mcpTransport').value;
+      var authType = $('mcpAuth').value;
+      var name = $('mcpName').value.trim();
+      var url = $('mcpUrl').value.trim();
+      var command = $('mcpCommand').value.trim();
+      if (!name) { msg('mcpMsg', 'Give the connection a name.'); return; }
+      if (transport === 'stdio' && !command) { msg('mcpMsg', 'A command is required for stdio.'); return; }
+      if (transport !== 'stdio' && !url) { msg('mcpMsg', 'A URL is required for HTTP/SSE.'); return; }
+      post('mcp_add', {
+        name: name, transport: transport, authType: authType,
+        url: url, command: command,
+        accessToken: $('mcpToken').value.trim(),
+        tokenUrl: $('mcpTokenUrl').value.trim(),
+        clientId: $('mcpClientId').value.trim(),
+        clientSecret: $('mcpClientSecret').value.trim(),
+        scope: $('mcpScope').value.trim()
+      }).then(function (data) {
+        if (applySession(data, 'mcpMsg')) {
+          $('mcpName').value = ''; $('mcpUrl').value = ''; $('mcpCommand').value = ''; $('mcpToken').value = '';
+        }
+      }).catch(function () { msg('mcpMsg', 'Cannot reach the server.'); });
+    });
+
+    $('dashMcpList').addEventListener('click', function (event) {
+      var row = event.target.closest('[data-mcp]');
+      if (!row) return;
+      var action = event.target.closest('[data-mcp-act]');
+      if (!action) return;
+      var act = action.getAttribute('data-mcp-act');
+      post(act === 'test' ? 'mcp_test' : 'mcp_delete', { id: row.getAttribute('data-mcp') })
+        .then(function (data) {
+          if (!data.ok) { msg('mcpMsg', data.error || 'Action failed'); return; }
+          if (data.session) { auth.save(data.session); render(data.session); }
+          if (data.message) msg('mcpMsg', data.message, true);
+        }).catch(function () { msg('mcpMsg', 'Cannot reach the server.'); });
+    });
+
+    $('waSave').addEventListener('click', function () {
+      post('wagate', {
+        wagateUrl: $('waWagateUrl').value.trim() || 'https://wagate.opendrap.website/v1',
+        wagateToken: $('waWagateToken').value.trim(),
+        verifyToken: $('waVerifyToken').value.trim()
+      }).then(function (data) { applySession(data, 'waMsg'); }).catch(function () { msg('waMsg', 'Cannot reach the server.'); });
+    });
+
+    $('waSaveGroq').addEventListener('click', function () {
+      post('groq', {
+        groqKey: $('waGroqKey').value.trim(),
+        groqModel: $('waGroqModel').value.trim() || 'meta-llama/llama-3.1-8b-instant'
+      }).then(function (data) {
+        if (applySession(data, 'waMsg')) $('waGroqKey').value = '';
+      }).catch(function () { msg('waMsg', 'Cannot reach the server.'); });
+    });
+
     $('logout').addEventListener('click', function () {
       auth.clear();
       location.replace('chat-ui.html');
     });
 
     render(session);
-    fetch('/api/auth/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'session' })
-    }).then(function (res) { return res.json(); }).then(function (data) {
+    post('session').then(function (data) {
       if (!data.ok) { auth.clear(); location.replace('chat-ui.html'); return; }
       auth.save(data.session);
       render(data.session);

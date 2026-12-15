@@ -785,12 +785,36 @@ def _mcp_test(spec: Dict[str, Any]) -> Dict[str, Any]:
     """Best-effort reachability test for one MCP server connection."""
     transport = str(spec.get("transport") or "http").strip().lower()
     url = str(spec.get("url") or "").strip()
-    token = str(spec.get("token") or "").strip()
+    token = str(spec.get("token") or spec.get("accessToken") or "").strip()
+    auth_type = str(spec.get("authType") or ("bearer" if token else "none")).strip().lower()
     command = str(spec.get("command") or "").strip()
 
     headers: Dict[str, str] = {"Accept": "application/json, text/event-stream"}
-    if token:
+    if auth_type == "bearer" and token:
         headers["Authorization"] = f"Bearer {token}"
+    elif auth_type == "oauth":
+        access = str(spec.get("accessToken") or token or "").strip()
+        if not access:
+            token_url = str(spec.get("tokenUrl") or "").strip()
+            client_id = str(spec.get("clientId") or "").strip()
+            client_secret = str(spec.get("clientSecret") or "").strip()
+            if not (token_url and client_id and client_secret):
+                return {"ok": False, "error": "OAuth needs an access token or client credentials"}
+            try:
+                oauth = requests.post(token_url, data={
+                    "grant_type": "client_credentials",
+                    "client_id": client_id,
+                    "client_secret": client_secret,
+                    "scope": str(spec.get("scope") or "").strip(),
+                }, timeout=8)
+                if not oauth.ok:
+                    return {"ok": False, "error": f"OAuth HTTP {oauth.status_code}"}
+                access = str((oauth.json() or {}).get("access_token") or "")
+            except Exception as exc:
+                return {"ok": False, "error": str(exc)[:160]}
+        if not access:
+            return {"ok": False, "error": "OAuth provider returned no access token"}
+        headers["Authorization"] = f"Bearer {access}"
 
     if transport == "stdio":
         if not command:
@@ -1977,13 +2001,21 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                         return respond(400, {"ok": False, "error": "command is required for stdio"})
                     if transport != "stdio" and not url:
                         return respond(400, {"ok": False, "error": "URL is required for HTTP/SSE"})
+                    access_token = str(payload.get("accessToken") or payload.get("mcpToken") or "")
+                    auth_type = str(payload.get("authType") or ("bearer" if access_token else "none")).strip().lower()
                     servers.append({
                         "id": f"mcp_{secrets.token_hex(3)}",
                         "name": name,
                         "transport": transport,
                         "url": url,
                         "command": command,
-                        "token": str(payload.get("accessToken") or payload.get("mcpToken") or ""),
+                        "authType": auth_type,
+                        "token": access_token,
+                        "accessToken": access_token,
+                        "tokenUrl": str(payload.get("tokenUrl") or ""),
+                        "clientId": str(payload.get("clientId") or ""),
+                        "clientSecret": str(payload.get("clientSecret") or ""),
+                        "scope": str(payload.get("scope") or ""),
                         "enabled": True,
                     })
                 elif action == "mcp_update":
@@ -1991,11 +2023,13 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                     spec = next((s for s in servers if s.get("id") == server_id), None)
                     if not spec:
                         return respond(404, {"ok": False, "error": "server not found"})
-                    for key in ("name", "transport", "url", "command"):
+                    for key in ("name", "transport", "url", "command", "authType", "tokenUrl", "clientId", "clientSecret", "scope"):
                         if key in payload:
                             spec[key] = str(payload[key])
                     if "accessToken" in payload or "mcpToken" in payload:
-                        spec["token"] = str(payload.get("accessToken") or payload.get("mcpToken") or "")
+                        access_token = str(payload.get("accessToken") or payload.get("mcpToken") or "")
+                        spec["accessToken"] = access_token
+                        spec["token"] = access_token
                     spec["enabled"] = bool(payload.get("enabled", spec.get("enabled", True)))
                 elif action == "mcp_delete":
                     server_id = str(payload.get("id") or "")

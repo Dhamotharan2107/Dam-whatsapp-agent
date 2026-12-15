@@ -277,11 +277,9 @@
         .then(function (data) {
           if (!data.ok) { error(data.error || 'Login failed'); setBusy(false); return; }
           saveSession(data.session);
-          var cfg = (data.session && data.session.config) || {};
-          if (!cfg.wagateUrl || !cfg.wagateToken) step = 'wagate';
-          else if (!cfg.groqKey) step = 'groq';
-          else { unlock(); return; }
-          render();
+          // Always land on the dashboard after a successful login.
+          location.href = 'dashboard.html';
+          return;
         })
         .catch(function () { error('Cannot reach the server'); setBusy(false); });
       return;
