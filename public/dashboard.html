@@ -8,12 +8,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="auth.css" />
 <link rel="stylesheet" href="theme-light.css" />
 <style>
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body { margin: 0; font-family: 'Inter', system-ui, sans-serif; color: var(--text); background: var(--bg); min-height: 100vh; }
   a { color: inherit; text-decoration: none; }
+  body.locked .nav, body.locked .wrap { display: none !important; }
   .nav { position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,.9); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
   .nav-inner { max-width: 1120px; margin: 0 auto; padding: 12px 20px; display: flex; align-items: center; gap: 12px; }
   .logo { display: flex; align-items: center; gap: 9px; font-weight: 800; font-size: 14px; }
@@ -103,7 +105,8 @@
   }
 </style>
 </head>
-<body>
+<body class="locked">
+<div id="authRoot"></div>
 <nav class="nav">
   <div class="nav-inner">
     <a class="logo" href="index.html"><span class="logo-mark">D</span> DAM WhatsApp Agent</a>
@@ -263,8 +266,7 @@
   (function () {
     'use strict';
     var auth = window.WA_AUTH;
-    var session = auth && auth.session();
-    if (!session || !session.uid || !session.token) { location.replace('chat-ui.html'); return; }
+    var started = false;
 
     function $(id) { return document.getElementById(id); }
     function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -277,7 +279,7 @@
 
     function post(action, extra) {
       var body = Object.assign({ action: action }, extra || {});
-      var s = auth.session();
+      var s = auth && auth.session();
       if (s && s.uid) { body.uid = s.uid; body.token = s.token; body.user = s; }
       return fetch('/api/auth/' + action, {
         method: 'POST',
@@ -297,14 +299,13 @@
       var servers = Array.isArray(s.mcpServers) ? s.mcpServers : [];
       $('mcpStatus').textContent = String(servers.length);
 
-      var summary = servers.length
+      $('mcpList').innerHTML = servers.length
         ? servers.map(function (m) {
             return '<div class="mcp-item"><strong>' + esc(m.name) + '</strong><span class="transport">' + esc(m.transport || 'http') + '</span><span class="transport">' + esc(m.authType || (m.token ? 'bearer' : 'none')) + '</span></div>';
           }).join('')
         : '<p class="empty">No MCP servers connected yet.</p>';
-      $('mcpList').innerHTML = summary;
 
-      var detailed = servers.length
+      $('dashMcpList').innerHTML = servers.length
         ? servers.map(function (m) {
             return '<div class="server-row" data-mcp="' + esc(m.id) + '"><strong>' + esc(m.name) + '</strong>' +
               '<span class="transport">' + esc(m.transport || 'http') + '</span>' +
@@ -312,7 +313,6 @@
               '<button class="btn" type="button" data-mcp-act="delete">Delete</button></div>';
           }).join('')
         : '<p class="empty">None yet. Add a connection above.</p>';
-      $('dashMcpList').innerHTML = detailed;
     }
 
     function render(s) {
@@ -333,89 +333,100 @@
     }
 
     function open(id) { $(id).hidden = false; }
-    document.querySelectorAll('[data-close]').forEach(function (btn) {
-      btn.addEventListener('click', function () { $(btn.getAttribute('data-close')).hidden = true; });
-    });
 
-    $('openMcp').addEventListener('click', function () { msg('mcpMsg', ''); open('mcpModal'); });
-    $('openWa').addEventListener('click', function () { msg('waMsg', ''); open('waModal'); });
-    $('mcpAuth').addEventListener('change', function () {
-      $('oauthFields').style.display = $('mcpAuth').value === 'oauth' ? 'flex' : 'none';
-    });
+    function init() {
+      if (started) return;
+      var session = auth && auth.session();
+      if (!session || !session.uid || !session.token) return;
+      started = true;
 
-    $('copyWebhook').addEventListener('click', function () {
-      var value = $('webhookUrl').textContent.trim();
-      if (!value) return;
-      if (navigator.clipboard) navigator.clipboard.writeText(value).then(function () { $('copyWebhook').textContent = 'Copied ✓'; });
-      else $('copyWebhook').textContent = 'Copy the URL above';
-    });
+      document.querySelectorAll('[data-close]').forEach(function (btn) {
+        btn.addEventListener('click', function () { $(btn.getAttribute('data-close')).hidden = true; });
+      });
 
-    $('mcpSave').addEventListener('click', function () {
-      var transport = $('mcpTransport').value;
-      var authType = $('mcpAuth').value;
-      var name = $('mcpName').value.trim();
-      var url = $('mcpUrl').value.trim();
-      var command = $('mcpCommand').value.trim();
-      if (!name) { msg('mcpMsg', 'Give the connection a name.'); return; }
-      if (transport === 'stdio' && !command) { msg('mcpMsg', 'A command is required for stdio.'); return; }
-      if (transport !== 'stdio' && !url) { msg('mcpMsg', 'A URL is required for HTTP/SSE.'); return; }
-      post('mcp_add', {
-        name: name, transport: transport, authType: authType,
-        url: url, command: command,
-        accessToken: $('mcpToken').value.trim(),
-        tokenUrl: $('mcpTokenUrl').value.trim(),
-        clientId: $('mcpClientId').value.trim(),
-        clientSecret: $('mcpClientSecret').value.trim(),
-        scope: $('mcpScope').value.trim()
-      }).then(function (data) {
-        if (applySession(data, 'mcpMsg')) {
-          $('mcpName').value = ''; $('mcpUrl').value = ''; $('mcpCommand').value = ''; $('mcpToken').value = '';
-        }
-      }).catch(function () { msg('mcpMsg', 'Cannot reach the server.'); });
-    });
+      $('openMcp').addEventListener('click', function () { msg('mcpMsg', ''); open('mcpModal'); });
+      $('openWa').addEventListener('click', function () { msg('waMsg', ''); open('waModal'); });
+      $('mcpAuth').addEventListener('change', function () {
+        $('oauthFields').style.display = $('mcpAuth').value === 'oauth' ? 'flex' : 'none';
+      });
 
-    $('dashMcpList').addEventListener('click', function (event) {
-      var row = event.target.closest('[data-mcp]');
-      if (!row) return;
-      var action = event.target.closest('[data-mcp-act]');
-      if (!action) return;
-      var act = action.getAttribute('data-mcp-act');
-      post(act === 'test' ? 'mcp_test' : 'mcp_delete', { id: row.getAttribute('data-mcp') })
-        .then(function (data) {
-          if (!data.ok) { msg('mcpMsg', data.error || 'Action failed'); return; }
-          if (data.session) { auth.save(data.session); render(data.session); }
-          if (data.message) msg('mcpMsg', data.message, true);
+      $('copyWebhook').addEventListener('click', function () {
+        var value = $('webhookUrl').textContent.trim();
+        if (!value) return;
+        if (navigator.clipboard) navigator.clipboard.writeText(value).then(function () { $('copyWebhook').textContent = 'Copied ✓'; });
+        else $('copyWebhook').textContent = 'Copy the URL above';
+      });
+
+      $('mcpSave').addEventListener('click', function () {
+        var transport = $('mcpTransport').value;
+        var authType = $('mcpAuth').value;
+        var name = $('mcpName').value.trim();
+        var url = $('mcpUrl').value.trim();
+        var command = $('mcpCommand').value.trim();
+        if (!name) { msg('mcpMsg', 'Give the connection a name.'); return; }
+        if (transport === 'stdio' && !command) { msg('mcpMsg', 'A command is required for stdio.'); return; }
+        if (transport !== 'stdio' && !url) { msg('mcpMsg', 'A URL is required for HTTP/SSE.'); return; }
+        post('mcp_add', {
+          name: name, transport: transport, authType: authType,
+          url: url, command: command,
+          accessToken: $('mcpToken').value.trim(),
+          tokenUrl: $('mcpTokenUrl').value.trim(),
+          clientId: $('mcpClientId').value.trim(),
+          clientSecret: $('mcpClientSecret').value.trim(),
+          scope: $('mcpScope').value.trim()
+        }).then(function (data) {
+          if (applySession(data, 'mcpMsg')) {
+            $('mcpName').value = ''; $('mcpUrl').value = ''; $('mcpCommand').value = ''; $('mcpToken').value = '';
+          }
         }).catch(function () { msg('mcpMsg', 'Cannot reach the server.'); });
-    });
+      });
 
-    $('waSave').addEventListener('click', function () {
-      post('wagate', {
-        wagateUrl: $('waWagateUrl').value.trim() || 'https://wagate.opendrap.website/v1',
-        wagateToken: $('waWagateToken').value.trim(),
-        verifyToken: $('waVerifyToken').value.trim()
-      }).then(function (data) { applySession(data, 'waMsg'); }).catch(function () { msg('waMsg', 'Cannot reach the server.'); });
-    });
+      $('dashMcpList').addEventListener('click', function (event) {
+        var row = event.target.closest('[data-mcp]');
+        if (!row) return;
+        var action = event.target.closest('[data-mcp-act]');
+        if (!action) return;
+        var act = action.getAttribute('data-mcp-act');
+        post(act === 'test' ? 'mcp_test' : 'mcp_delete', { id: row.getAttribute('data-mcp') })
+          .then(function (data) {
+            if (!data.ok) { msg('mcpMsg', data.error || 'Action failed'); return; }
+            if (data.session) { auth.save(data.session); render(data.session); }
+            if (data.message) msg('mcpMsg', data.message, true);
+          }).catch(function () { msg('mcpMsg', 'Cannot reach the server.'); });
+      });
 
-    $('waSaveGroq').addEventListener('click', function () {
-      post('groq', {
-        groqKey: $('waGroqKey').value.trim(),
-        groqModel: $('waGroqModel').value.trim() || 'meta-llama/llama-3.1-8b-instant'
-      }).then(function (data) {
-        if (applySession(data, 'waMsg')) $('waGroqKey').value = '';
-      }).catch(function () { msg('waMsg', 'Cannot reach the server.'); });
-    });
+      $('waSave').addEventListener('click', function () {
+        post('wagate', {
+          wagateUrl: $('waWagateUrl').value.trim() || 'https://wagate.opendrap.website/v1',
+          wagateToken: $('waWagateToken').value.trim(),
+          verifyToken: $('waVerifyToken').value.trim()
+        }).then(function (data) { applySession(data, 'waMsg'); }).catch(function () { msg('waMsg', 'Cannot reach the server.'); });
+      });
 
-    $('logout').addEventListener('click', function () {
-      auth.clear();
-      location.replace('chat-ui.html');
-    });
+      $('waSaveGroq').addEventListener('click', function () {
+        post('groq', {
+          groqKey: $('waGroqKey').value.trim(),
+          groqModel: $('waGroqModel').value.trim() || 'meta-llama/llama-3.1-8b-instant'
+        }).then(function (data) {
+          if (applySession(data, 'waMsg')) $('waGroqKey').value = '';
+        }).catch(function () { msg('waMsg', 'Cannot reach the server.'); });
+      });
 
-    render(session);
-    post('session').then(function (data) {
-      if (!data.ok) { auth.clear(); location.replace('chat-ui.html'); return; }
-      auth.save(data.session);
-      render(data.session);
-    }).catch(function () { /* keep cached session */ });
+      $('logout').addEventListener('click', function () {
+        auth.clear();
+        location.replace('chat-ui.html');
+      });
+
+      render(session);
+      post('session').then(function (data) {
+        if (!data.ok) { auth.clear(); location.replace('chat-ui.html'); return; }
+        auth.save(data.session);
+        render(data.session);
+      }).catch(function () { /* keep cached session */ });
+    }
+
+    window.addEventListener('wa:auth', init);
+    if (auth && auth.session()) init();
   })();
 </script>
 </body>

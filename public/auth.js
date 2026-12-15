@@ -231,7 +231,8 @@
     });
     var dashboard = $('#authDashboard');
     if (dashboard) dashboard.addEventListener('click', function () {
-      location.href = 'dashboard.html';
+      if (location.pathname.indexOf('dashboard.html') !== -1) unlock();
+      else location.href = 'dashboard.html';
     });
     var chat = $('#authChat');
     if (chat) chat.addEventListener('click', function () {
@@ -278,7 +279,8 @@
           if (!data.ok) { error(data.error || 'Login failed'); setBusy(false); return; }
           saveSession(data.session);
           // Always land on the dashboard after a successful login.
-          location.href = 'dashboard.html';
+          if (location.pathname.indexOf('dashboard.html') !== -1) unlock();
+          else location.href = 'dashboard.html';
           return;
         })
         .catch(function () { error('Cannot reach the server'); setBusy(false); });
@@ -322,6 +324,13 @@
         saveSession(data.session);
         step = 'mcp'; render();
       }).catch(function () { error('Cannot reach the server'); setBusy(false); });
+      return;
+    }
+
+    if (step === 'mcp') {
+      setBusy(false);
+      step = 'done';
+      render();
     }
   }
 
