@@ -119,7 +119,9 @@
     grid-template-columns: minmax(0, 1fr) 372px;
     gap: 18px;
     padding: 18px 22px 26px;
+    padding-bottom: calc(26px + env(safe-area-inset-bottom, 0px));
     height: calc(100vh - 64px);
+    height: calc(100dvh - 64px);
     min-height: 0;
   }
 
@@ -189,6 +191,8 @@
       radial-gradient(circle at 1px 1px, #1b2941 1px, transparent 0) 0 0 / 22px 22px,
       linear-gradient(180deg, rgba(12, 20, 34, .94), rgba(8, 13, 22, .97));
     overflow: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
     scrollbar-width: thin;
     scrollbar-color: #26364f transparent;
   }
@@ -420,7 +424,9 @@
   .modal {
     width: 100%; max-width: 470px;
     max-height: calc(100vh - 36px);
+    max-height: calc(100dvh - 36px);
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     border: 1px solid var(--border);
     border-radius: 18px;
     background: linear-gradient(180deg, #111d30, #0c1523);
@@ -473,19 +479,39 @@
   }
   @media (max-width: 980px) {
     .layout { grid-template-columns: 1fr; height: auto; }
-    .canvas-shell { min-height: 620px; }
+    .canvas-shell { min-height: 560px; }
     .sidebar { overflow: visible; }
     .stage { min-width: 0; }
     .topbar .brand small { display: none; }
   }
   @media (max-width: 720px) {
-    .topbar { padding: 0 14px; gap: 10px; }
+    .topbar { height: auto; min-height: 56px; padding: 10px 14px; gap: 10px; flex-wrap: wrap; }
+    .topbar-actions { flex-wrap: wrap; }
     .topbar-actions .btn span { display: none; }
-    .layout { padding: 14px; }
+    .layout { padding: 12px; gap: 12px; }
     .canvas-head { align-items: flex-start; }
+    .canvas-head h2 { font-size: 16px; }
+    .canvas-head p { font-size: 11.5px; }
+    .canvas-tools { flex-wrap: wrap; }
     .demo-bar-label { display: none; }
     .demo-toggle { flex: 1 1 100%; }
-    .node, .ghost-add { width: 240px; }
+    .node, .ghost-add { width: 220px; padding: 12px; }
+    .node-desc { display: none; }
+    .node-tags { margin-bottom: 8px; }
+    .sidebar { padding-right: 0; }
+    .panel { padding: 12px; }
+    .ws-body { max-height: 150px; min-height: 90px; }
+  }
+  @media (max-width: 480px) {
+    .topbar .brand h1 { font-size: 13px; }
+    .btn { padding: 7px 10px; font-size: 11.5px; }
+    .canvas-head p { display: none; }
+    .node, .ghost-add { width: 200px; }
+    .node-icon { width: 32px; height: 32px; font-size: 16px; }
+    .node-name { font-size: 12px; }
+  }
+  @media (max-height: 700px) and (min-width: 721px) {
+    .canvas-shell { min-height: 420px; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
@@ -496,7 +522,10 @@
   .login-screen {
     position: fixed; inset: 0; z-index: 1000;
     display: flex; align-items: center; justify-content: center;
-    padding: 18px; overflow-y: auto;
+    padding: 18px;
+    padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     background:
       radial-gradient(900px 520px at 85% -10%, rgba(6, 214, 160, .10), transparent 60%),
       radial-gradient(700px 460px at 0% 110%, rgba(59, 130, 246, .12), transparent 60%),
@@ -1057,7 +1086,9 @@
 
   function sizeStage() {
     const maxY = state.agents.reduce((m, a) => Math.max(m, a.y), state.hub.y);
-    stage.style.minHeight = Math.max(760, maxY + 260) + 'px';
+    const narrow = window.innerWidth <= 720;
+    const base = narrow ? 520 : 760;
+    stage.style.minHeight = Math.max(base, maxY + (narrow ? 160 : 260)) + 'px';
   }
 
   function clampPositions() {
