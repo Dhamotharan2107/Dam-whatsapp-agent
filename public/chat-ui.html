@@ -985,7 +985,7 @@
     const resp = await fetch(`/api/auth/${action}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username })
+      body: JSON.stringify({ username, action })
     });
     const data = await resp.json();
     if (data.ok) {
