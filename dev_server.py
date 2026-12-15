@@ -35,7 +35,7 @@ def load_env() -> None:
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
 
 
-load_env()
+# load_env()  # config now comes from UI register/login stored in data/ folder
 sys.path.insert(0, str(ROOT))
 
 import core  # noqa: E402

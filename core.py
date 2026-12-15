@@ -29,6 +29,17 @@ import os
 import re
 import time
 from http.server import BaseHTTPRequestHandler
+
+# --------------------------------------------------------------------------
+# Persistent configuration (replaces .env / environment variables)
+# --------------------------------------------------------------------------
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data")
+if not os.path.exists(DATA_DIR):
+    os.makedirs(DATA_DIR, exist_ok=True)
+CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
+USERS_FILE = os.path.join(DATA_DIR, "users.json")
+
+CONFIG_OVERRIDE: Dict[str, str] = {}
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -51,8 +62,8 @@ except Exception:  # pragma: no cover - chroma optional
 # Configuration
 # --------------------------------------------------------------------------
 
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY", CONFIG_OVERRIDE.get("groqKey", ""))
-GROQ_MODEL = os.environ.get("GROQ_MODEL", CONFIG_OVERRIDE.get("groqModel", "meta-llama/llama-3.1-8b-instant"))
+GROQ_API_KEY = CONFIG_OVERRIDE.get("groqKey", "")
+GROQ_MODEL = CONFIG_OVERRIDE.get("groqModel", "meta-llama/llama-3.1-8b-instant")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
 
 # WaGate (https://wagate.opendrap.website/docs)
@@ -60,7 +71,7 @@ WA_API_URL = ((os.environ.get("WA_API_URL") or CONFIG_OVERRIDE.get("wagateUrl"))
 WA_API_TOKEN = os.environ.get("WA_API_TOKEN") or os.environ.get("WAGATE_TOKEN", CONFIG_OVERRIDE.get("wagateToken", ""))
 WA_DEVICE_ID = os.environ.get("WA_DEVICE_ID", "").strip()
 WA_WEBHOOK_SECRET = os.environ.get("WA_WEBHOOK_SECRET") or os.environ.get("WAGATE_WEBHOOK_SECRET", CONFIG_OVERRIDE.get("webhookSecret", ""))
-VERIFY_TOKEN = os.environ.get("VERIFY_TOKEN", CONFIG_OVERRIDE.get("verifyToken", ""))
+VERIFY_TOKEN = CONFIG_OVERRIDE.get("verifyToken", "")
 OWNER_NUMBER = os.environ.get("OWNER_NUMBER", "")
 
 # Runtime overrides set by the /api/config endpoint (UI config)
@@ -655,6 +666,42 @@ def _rebuild_registry() -> None:
         AGENTS[aid] = agent
     if _STATE.get("active") not in AGENTS:
         _STATE["active"] = DEFAULT_AGENT
+
+
+def _load_users() -> Dict[str, Dict[str, str]]:
+    """Load stored user configs from users.json."""
+    try:
+        with open(USERS_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _save_users(users: Dict[str, Dict[str, str]]) -> None:
+    """Persist user configs to users.json."""
+    try:
+        with open(USERS_FILE, "w", encoding="utf-8") as f:
+            json.dump(users, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print("Failed to write users:", e)
+
+
+def _load_config() -> Dict[str, str]:
+    """Load stored global config from config.json."""
+    try:
+        with open(CONFIG_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _save_config(payload: Dict[str, str]) -> None:
+    """Persist global config to config.json."""
+    try:
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print("Failed to write config:", e)
 
 
 _rebuild_registry()
@@ -1375,8 +1422,8 @@ def _agent_list_payload() -> Dict[str, Any]:
         "default": DEFAULT_AGENT,
         "storage": "redis" if _redis_available() else "memory",
         "config": {
-            "groq": bool(GROQ_API_KEY),
-            "wagate": bool(WA_API_TOKEN),
+            "groq": bool(CONFIG_OVERRIDE.get("groqKey", "")),
+            "wagate": bool(CONFIG_OVERRIDE.get("wagateToken", "")),
         },
     }
 
@@ -1404,8 +1451,8 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             "service": "dam-whatsapp-agent",
             "active": active_agent()["id"],
             "agents": [a["id"] for a in all_agents()],
-            "groq": bool(GROQ_API_KEY),
-            "wagate": bool(WA_API_TOKEN),
+            "groq": bool(CONFIG_OVERRIDE.get("groqKey", "")),
+            "wagate": bool(CONFIG_OVERRIDE.get("wagateToken", "")),
             "storage": "redis" if _redis_available() else "memory",
         })
 
@@ -1500,6 +1547,41 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 "engine": result["engine"],
                 "replies": len(result["replies"]),
             })
+        return respond(405, {"ok": False, "error": "method not allowed"})
+
+    # ---------------- auth (register / login) ----------------
+    if segment == "auth":
+        if method == "POST":
+            try:
+                payload = json.loads(body.decode("utf-8") or "{}")
+            except Exception:
+                return respond(400, {"ok": False, "error": "invalid json"})
+            action = payload.get("action")
+            if action == "register":
+                username = payload.get("username", "default")
+                users = _load_users()
+                users[username] = {
+                    "wagateUrl": payload.get("wagateUrl", ""),
+                    "wagateToken": payload.get("wagateToken", ""),
+                    "webhookSecret": payload.get("webhookSecret", ""),
+                    "verifyToken": payload.get("verifyToken", ""),
+                    "groqKey": payload.get("groqKey", ""),
+                    "groqModel": payload.get("groqModel", "meta-llama/llama-3.1-8b-instant"),
+                }
+                _save_users(users)
+                CONFIG_OVERRIDE.update(users[username])
+                _save_config(CONFIG_OVERRIDE)
+                return respond(200, {"ok": True, "message": "registered"})
+            elif action == "login":
+                username = payload.get("username", "default")
+                users = _load_users()
+                if username not in users:
+                    return respond(404, {"ok": False, "error": "user not found"})
+                config = users[username]
+                CONFIG_OVERRIDE.update(config)
+                _save_config(config)
+                return respond(200, {"ok": True, "message": "logged in", "config": config})
+            return respond(400, {"ok": False, "error": "unknown action"})
         return respond(405, {"ok": False, "error": "method not allowed"})
 
     return respond(404, {"ok": False, "error": "not found", "path": path})
