@@ -639,6 +639,65 @@ def _redis_available() -> bool:
     return bool(REDIS_URL and REDIS_TOKEN)
 
 
+def _store_knowledge_text(text: str, kb_name: str = "custom") -> Dict[str, Any]:
+    """Chunk, embed, and store text in a ChromaDB collection.
+
+    Returns a dict with the collection name, chunk count, and status.
+    The resulting KB can be assigned to an agent's ``knowledge`` field as
+    ``"chroma"`` to enable RAG against this document.
+    """
+    try:
+        from sentence_transformers import SentenceTransformer
+    except Exception as exc:
+        print("sentence-transformers not available:", exc)
+        return {"ok": False, "error": "sentence-transformers not installed"}
+
+    try:
+        import chromadb
+    except Exception as exc:
+        print("chromadb not available:", exc)
+        return {"ok": False, "error": "chromadb not installed"}
+
+    # Chunk the text (simple sentence‑based split ~500 chars)
+    import re
+    chunks: List[str] = []
+    if text and text.strip():
+        sentences = [s.strip() for s in re.split(r"[.!?]+", text) if s.strip()]
+        current = ""
+        for s in sentences:
+            if current and len(current) + len(s) > 500:
+                chunks.append(current.strip())
+                current = s
+            else:
+                current = current + " " + s if current else s
+        if current.strip():
+            chunks.append(current.strip())
+    if not chunks:
+        chunks = [text.strip() or ""] 
+
+    # Create an ephemeral ChromaDB client and collection
+    client = chromadb.EphemeralClient()
+    col_name = f"kb_{kb_name}_{secrets.token_hex(3)}"
+    collection = client.create_collection(col_name)
+
+    # Embed chunks and add to collection
+    model = SentenceTransformer("all-MiniLM-L6-v2")
+    embeddings = model.encode(chunks, show_progress_bar=False)
+    for i, (chunk, emb) in enumerate(zip(chunks, embeddings)):
+        collection.add(
+            documents=[chunk],
+            metadatas=[{"chunk_index": i, "kb_name": kb_name}],
+            ids=[f"chunk_{i}"],
+        )
+
+    return {
+        "ok": True,
+        "collection_name": col_name,
+        "chunk_count": len(chunks),
+        "embedding_model": "all-MiniLM-L6-v2",
+    }
+
+
 def _redis_get(key: str) -> Optional[Any]:
     if not _redis_available():
         return None
@@ -2056,6 +2115,20 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
         _save_config(CONFIG_OVERRIDE)
         return respond(200, {"ok": True})
 
+    # ---------------- knowledge: upload & store document in ChromaDB ----------------
+    if segment == "knowledge" and not is_auth_path:
+        if method != "POST":
+            return respond(405, {"ok": False, "error": "method not allowed"})
+        try:
+            payload = json.loads(body.decode("utf-8") or "{}")
+        except Exception:
+            return respond(400, {"ok": False, "error": "invalid json"})
+        kb_name = str(payload.get("kbName") or "custom").strip() or "custom"
+        text = str(payload.get("text") or "").strip()
+        if not text:
+            return respond(400, {"ok": False, "error": "no text provided"})
+        result = _store_knowledge_text(text, kb_name)
+        return respond(200, {"ok": result.get("ok", False), **{k: v for k, v in result.items() if k != "ok"}})
     # ---------------- auth: register / login / setup wizard ----------------
     if is_auth_path:
         if method == "POST":
