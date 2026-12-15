@@ -4,9 +4,5 @@
     "api/chat.py": { "includeFiles": "core.py" },
     "api/agent.py": { "includeFiles": "core.py" },
     "api/webhook.py": { "includeFiles": "core.py" }
-  },
-  "rewrites": [
-    { "source": "/builder", "destination": "/workflow-builder.html" },
-    { "source": "/chat", "destination": "/chat-ui.html" }
-  ]
+  }
 }
