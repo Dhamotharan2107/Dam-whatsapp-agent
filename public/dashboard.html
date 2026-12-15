@@ -333,7 +333,7 @@
       renderServers(s);
     }
 
-    function open(id) { $(id).hidden = false; }
+    function open(id) { document.getElementById(id).hidden = false; }
 
     function bind() {
       document.querySelectorAll('[data-close]').forEach(function (btn) {

@@ -269,6 +269,46 @@
     window.dispatchEvent(new CustomEvent('wa:auth', { detail: session }));
   }
 
+  // Run page‑wide event bindings once a session is active.
+  function applyBindings() {
+    bind();
+    window.removeEventListener('wa:auth', applyBindings);
+  }
+
+  function bind() {
+    // WhatsApp Configure button — open the WaGate modal
+    var waBtn = $('#openWa');
+    if (waBtn) {
+      waBtn.addEventListener('click', function () {
+        var msgEl = $('#authError') || {};
+        if (typeof msgEl === 'object' && msgEl.textContent) {
+          msgEl.textContent = '';
+        } else {
+          var m = document.querySelector('#waMsg');
+          if (m) m.textContent = '';
+        }
+        open('waModal');
+      });
+    }
+    // Multi-MCP — navigate to dedicated MCP page (handled in dashboard nav)
+    var mcpBtn = $('#openMcp');
+    if (mcpBtn) {
+      mcpBtn.addEventListener('click', function () {
+        window.location.href = 'mcp.html';
+      });
+    }
+    // Logout
+    var logoutBtn = $('#logout');
+    if (logoutBtn) {
+      logoutBtn.addEventListener('click', function () {
+        clearSession();
+        var landing = location.pathname.indexOf('dashboard.html') !== -1
+          ? 'dashboard.html' : 'index.html';
+        location.replace(landing);
+      });
+    }
+  }
+
   if (!root) return;
 
   // If a completed session exists, open straight into the app.
@@ -277,4 +317,7 @@
   } else {
     render();
   }
+
+  // Apply page‑wide bindings once the auth event fires (after session is known).
+  window.addEventListener('wa:auth', applyBindings);
 })();
