@@ -1310,6 +1310,9 @@ def _mcp_test(spec: Dict[str, Any]) -> Dict[str, Any]:
 
 def _session_payload(uid: str, user: Dict[str, Any], headers: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     cfg = user.get("config") or {}
+    public_cfg = dict(cfg)
+    if "webhookSecret" in public_cfg:
+        public_cfg["webhookSecret"] = _clean_webhook_secret(public_cfg.get("webhookSecret"))
     return {
         "uid": uid,
         "token": user.get("sessionToken", ""),
@@ -1317,7 +1320,7 @@ def _session_payload(uid: str, user: Dict[str, Any], headers: Optional[Dict[str,
         "email": user.get("email", ""),
         "phone": user.get("phone", ""),
         "webhookUrl": user.get("webhookUrl") or _webhook_url(uid, headers),
-        "config": cfg,
+        "config": public_cfg,
         "mcpServers": user.get("mcpServers") or [],
     }
 
@@ -1365,9 +1368,17 @@ def _auth_user(
     return key, user
 
 
+def _clean_webhook_secret(value: Any) -> str:
+    """Ignore legacy auto-generated 32-hex values; WaGate secrets start whsec_."""
+    secret = str(value or "").strip()
+    if re.fullmatch(r"[0-9a-f]{32}", secret.lower()):
+        return ""
+    return secret
+
+
 def activate_user_config(uid: str, user: Optional[Dict[str, Any]] = None) -> None:
     """Apply one user's stored config to the module globals used by senders/LLM."""
-    global GROQ_API_KEY, GROQ_MODEL, WA_API_URL, WA_API_TOKEN, WA_WEBHOOK_SECRET, VERIFY_TOKEN
+    global GROQ_API_KEY, GROQ_MODEL, WA_API_URL, WA_API_TOKEN, WA_DEVICE_ID, WA_WEBHOOK_SECRET, VERIFY_TOKEN
     if user is None:
         user = (_load_users().get(uid) or {})
     cfg = user.get("config") or {}
@@ -1381,7 +1392,13 @@ def activate_user_config(uid: str, user: Optional[Dict[str, Any]] = None) -> Non
     GROQ_MODEL = str(cfg.get("groqModel") or "meta-llama/llama-3.1-8b-instant")
     WA_API_URL = str(cfg.get("wagateUrl") or "https://wagate.opendrap.website/v1").rstrip("/")
     WA_API_TOKEN = str(cfg.get("wagateToken") or "")
-    WA_WEBHOOK_SECRET = str(cfg.get("webhookSecret") or "")
+    WA_DEVICE_ID = str(cfg.get("deviceId") or os.environ.get("WA_DEVICE_ID", "")).strip()
+    WA_WEBHOOK_SECRET = _clean_webhook_secret(
+        cfg.get("webhookSecret")
+        or os.environ.get("WA_WEBHOOK_SECRET")
+        or os.environ.get("WAGATE_WEBHOOK_SECRET")
+        or ""
+    )
     VERIFY_TOKEN = str(cfg.get("verifyToken") or "")
     if previous_token != WA_API_TOKEN:
         _WA_DEVICE_CACHE.update({"device": "", "at": 0.0})
@@ -1629,6 +1646,7 @@ def _wagate_test(
     message: str = "",
     base_url: Optional[str] = None,
     token: Optional[str] = None,
+    device_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Validate the WaGate token via /devices and optionally send a test message."""
     base = str(
@@ -1694,20 +1712,22 @@ def _wagate_test(
         if status.lower() in ("connected", "online", "open", "ready", "active"):
             connected_devices.append(device)
     selected = (connected_devices or devices or [{}])[0]
-    configured_device = WA_DEVICE_ID.strip() if WA_DEVICE_ID else ""
-    device_id = configured_device or str(selected.get("id") or "")
+    configured_device = str(
+        device_id if device_id and str(device_id).strip() else WA_DEVICE_ID or ""
+    ).strip()
+    selected_device_id = configured_device or str(selected.get("id") or "")
     result: Dict[str, Any] = {
         "ok": True,
         "tokenValid": True,
         "httpStatus": response.status_code,
         "devices": devices[:20],
         "connected": bool(connected_devices),
-        "deviceId": device_id,
+        "deviceId": selected_device_id,
         "deviceName": str(selected.get("name") or ""),
         "deviceStatus": str(selected.get("status") or ""),
     }
     test_to = str(to or "").strip()
-    if not device_id:
+    if not selected_device_id:
         result.update({
             "ok": not bool(test_to),
             "stage": "device",
@@ -1728,7 +1748,7 @@ def _wagate_test(
         "Hello! This is a test message from DAM WhatsApp Agent. "
         "Your WaGate connection is working."
     )
-    send_url = f"{base}/devices/{quote(str(device_id), safe='')}/messages"
+    send_url = f"{base}/devices/{quote(str(selected_device_id), safe='')}/messages"
     try:
         sent = requests.post(
             send_url,
@@ -2212,8 +2232,8 @@ def build_reply(user: str, text: str = "", button_id: Optional[str] = None) -> D
 
 
 def parse_incoming(data: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], str, Optional[str]]:
-    """Accept both WaGate's flat events and Meta Cloud API-shaped payloads."""
-    event = str(data.get("event") or "").lower()
+    """Accept WaGate envelope/flat events and Meta Cloud API-shaped payloads."""
+    event = str(data.get("event") or data.get("type") or "").lower()
     if event and event not in ("message.received", "message"):
         return None, None, "", None
 
@@ -2243,8 +2263,15 @@ def parse_incoming(data: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], 
             source = nested
             break
 
-    sender = source.get("from") or source.get("sender") or source.get("number") or source.get("phone")
-    message_id = source.get("message_id") or source.get("id") or data.get("message_id")
+    contact = source.get("contact") if isinstance(source.get("contact"), dict) else {}
+    sender = (
+        source.get("from") or source.get("sender") or source.get("number")
+        or source.get("phone") or (contact.get("id") if isinstance(contact, dict) else None)
+    )
+    message_id = (
+        source.get("message_id") or source.get("id")
+        or data.get("message_id") or data.get("id")
+    )
     button = source.get("button_id") or source.get("button") or source.get("payload")
     text: Any = ""
 
@@ -2252,7 +2279,14 @@ def parse_incoming(data: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], 
     if isinstance(raw_message, str):
         text = raw_message
     elif isinstance(raw_message, dict):
-        text = raw_message.get("text") or raw_message.get("body") or ""
+        text = (
+            raw_message.get("text") or raw_message.get("body")
+            or raw_message.get("caption") or raw_message.get("transcript") or ""
+        )
+        message_id = (
+            message_id or raw_message.get("wamid")
+            or raw_message.get("id") or raw_message.get("message_id")
+        )
         button = button or raw_message.get("button_id") or raw_message.get("payload")
         interactive = raw_message.get("interactive")
         if isinstance(interactive, dict):
@@ -2260,7 +2294,10 @@ def parse_incoming(data: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], 
             button = button or reply.get("id")
             text = text or reply.get("title", "")
     if not text:
-        text = source.get("text") or source.get("body") or ""
+        text = (
+            source.get("text") or source.get("body")
+            or source.get("caption") or source.get("transcript") or ""
+        )
     if isinstance(text, dict):
         text = text.get("body") or text.get("text") or ""
     if not button and isinstance(source.get("interactive"), dict):
@@ -2294,15 +2331,49 @@ def _header(headers: Optional[Dict[str, str]], name: str) -> str:
     return ""
 
 
-def verify_webhook_signature(raw_body: bytes, signature: str, secret: Optional[str] = None) -> bool:
-    """HMAC-SHA256 of the raw body, compared in constant time (WaGate X-Signature)."""
+def verify_webhook_signature(
+    raw_body: bytes,
+    signature: str,
+    secret: Optional[str] = None,
+    tolerance: int = 300,
+) -> bool:
+    """Verify WaGate's ``t=...,v1=...`` signature (and legacy raw-body HMACs).
+
+    WaGate signs ``<timestamp>.<raw body>`` with HMAC-SHA256 and sends the
+    result in ``WAGate-Signature``. Older/custom deployments may send a plain
+    hex digest in ``X-Signature``; both formats are accepted.
+    """
     secret = WA_WEBHOOK_SECRET if secret is None else secret
     if not secret:
         return True
+    signature = (signature or "").strip()
     if not signature:
         return False
+    if "t=" in signature and "v1=" in signature:
+        timestamp: Optional[int] = None
+        signatures: List[str] = []
+        for part in signature.split(","):
+            key, _, value = part.strip().partition("=")
+            key = key.strip()
+            value = value.strip()
+            if key == "t" and value.isdigit():
+                timestamp = int(value)
+            elif key == "v1" and value:
+                signatures.append(value)
+        if timestamp is None or not signatures:
+            return False
+        if abs(time.time() - timestamp) > max(0, int(tolerance)):
+            return False
+        expected = hmac.new(
+            secret.encode("utf-8"),
+            f"{timestamp}.".encode("utf-8") + raw_body,
+            hashlib.sha256,
+        ).hexdigest()
+        return any(hmac.compare_digest(expected, got) for got in signatures)
+    if signature.startswith("sha256="):
+        signature = signature.split("=", 1)[1].strip()
     mac = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(mac, signature.strip())
+    return hmac.compare_digest(mac, signature)
 
 
 # --------------------------------------------------------------------------
@@ -2629,6 +2700,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 "total": len(_load_wagate_events(uid_key)),
                 "configured": bool(cfg.get("wagateToken")),
                 "wagateUrl": cfg.get("wagateUrl") or "",
+                "deviceId": cfg.get("deviceId") or "",
                 "webhookUrl": user.get("webhookUrl") or _webhook_url(uid_key, headers),
                 "storage": "postgres" if _HAVE_POSTGRES and DATABASE_URL else (
                     "redis" if _redis_available() else "local"
@@ -2657,6 +2729,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 message=str(payload.get("message") or ""),
                 base_url=base_override,
                 token=token_override,
+                device_id=str(payload.get("deviceId") or "").strip() or None,
             )
             return respond(200 if result.get("ok") else 400, result)
         return respond(400, {"ok": False, "error": "unknown action"})
@@ -2672,12 +2745,22 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             return 403, {**CORS_HEADERS, "Content-Type": "text/plain"}, b"forbidden"
         if method == "POST":
             event_scope = uid_path or CONFIG_OVERRIDE.get("uid") or "global"
-            signature = _header(headers, "x-signature")
+            signature = (
+                _header(headers, "wagate-signature")
+                or _header(headers, "x-wagate-signature")
+                or _header(headers, "x-signature")
+            )
             if not verify_webhook_signature(body, signature):
                 _safe_record_wagate_event(
                     event_scope,
                     status="invalid_signature",
-                    error="X-Signature did not match the webhook secret.",
+                    reason="WaGate signature could not be verified",
+                    error=(
+                        "Copy the signing secret (starts with whsec_) from WaGate "
+                        "Developer Studio → AI agent into Dashboard → WhatsApp → "
+                        "WaGate signing secret."
+                    ),
+                    signatureReceived=bool(signature),
                     payloadPreview=_payload_preview(body),
                 )
                 return respond(401, {"ok": False, "error": "invalid signature"})
@@ -2703,10 +2786,14 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             event_type = str(data.get("event") or data.get("type") or "")[:80]
             sender, msg_id, text, button = parse_incoming(data)
             if not sender or (not text and not button):
-                reason = "Non-message event" if event_type else "No sender or message text found"
+                is_test = event_type.lower() == "webhook.test"
+                reason = (
+                    "WaGate test event received"
+                    if is_test else ("Non-message event" if event_type else "No sender or message text found")
+                )
                 _safe_record_wagate_event(
                     event_scope,
-                    status="ignored",
+                    status="test" if is_test else "ignored",
                     reason=reason,
                     eventType=event_type,
                     sender=str(sender or ""),
@@ -2800,9 +2887,11 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
         uid_key, user = _auth_user(payload, headers, users)
         if user:
             cfg = user.setdefault("config", {})
-            for key in ("wagateUrl", "wagateToken", "webhookSecret", "verifyToken", "groqKey", "groqModel"):
+            for key in ("wagateUrl", "wagateToken", "webhookSecret", "verifyToken", "groqKey", "groqModel", "deviceId"):
                 if key in payload:
                     cfg[key] = str(payload[key])
+            if "webhookSecret" in cfg:
+                cfg["webhookSecret"] = _clean_webhook_secret(cfg.get("webhookSecret"))
             user["webhookUrl"] = _webhook_url(uid_key, headers)
             _persist_user(users, uid_key, user)
             activate_user_config(uid_key, user)
@@ -2810,8 +2899,10 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
         if _header(headers, "x-user-id"):
             return respond(401, {"ok": False, "error": "invalid session"})
         CONFIG_OVERRIDE.update({k: str(v) for k, v in payload.items() if k in (
-            "wagateUrl", "wagateToken", "webhookSecret", "verifyToken", "groqKey", "groqModel"
+            "wagateUrl", "wagateToken", "webhookSecret", "verifyToken", "groqKey", "groqModel", "deviceId"
         )})
+        if "webhookSecret" in CONFIG_OVERRIDE:
+            CONFIG_OVERRIDE["webhookSecret"] = _clean_webhook_secret(CONFIG_OVERRIDE.get("webhookSecret"))
         _save_config(CONFIG_OVERRIDE)
         return respond(200, {"ok": True})
 
@@ -2917,13 +3008,14 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                     "passwordSalt": salt,
                     "passwordHash": digest,
                     "sessionToken": session_token,
-                    "webhookSecret": secrets.token_hex(16),
+                    "webhookSecret": _clean_webhook_secret(payload.get("webhookSecret") or ""),
                     "webhookUrl": _webhook_url(uid, headers),
                     "config": {
                         "wagateUrl": str(payload.get("wagateUrl") or "https://wagate.opendrap.website/v1").rstrip("/"),
                         "wagateToken": str(payload.get("wagateToken") or ""),
                         "verifyToken": str(payload.get("verifyToken") or ""),
-                        "webhookSecret": secrets.token_hex(16),
+                        "webhookSecret": _clean_webhook_secret(payload.get("webhookSecret") or ""),
+                        "deviceId": str(payload.get("deviceId") or "").strip(),
                         "groqKey": "",
                         "groqModel": "meta-llama/llama-3.1-8b-instant",
                     },
@@ -2978,7 +3070,12 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 cfg["wagateUrl"] = str(payload.get("wagateUrl") or cfg.get("wagateUrl") or "https://wagate.opendrap.website/v1").rstrip("/")
                 cfg["wagateToken"] = str(payload.get("wagateToken") or cfg.get("wagateToken") or "")
                 cfg["verifyToken"] = str(payload.get("verifyToken") or cfg.get("verifyToken") or "")
-                cfg["webhookSecret"] = str(payload.get("webhookSecret") or cfg.get("webhookSecret") or secrets.token_hex(16))
+                if "webhookSecret" in payload:
+                    cfg["webhookSecret"] = _clean_webhook_secret(payload.get("webhookSecret"))
+                else:
+                    cfg["webhookSecret"] = _clean_webhook_secret(cfg.get("webhookSecret") or "")
+                if "deviceId" in payload:
+                    cfg["deviceId"] = str(payload.get("deviceId") or "").strip()
                 user["webhookUrl"] = _webhook_url(uid_key, headers)
                 _persist_user(users, uid_key, user)
                 activate_user_config(uid_key, user)
@@ -3086,14 +3183,18 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 uid_key, user = _auth_user(payload, headers, users)
                 if user:
                     cfg = user.setdefault("config", {})
-                    for key in ("wagateUrl", "wagateToken", "webhookSecret", "verifyToken", "groqKey", "groqModel"):
+                    for key in ("wagateUrl", "wagateToken", "webhookSecret", "verifyToken", "groqKey", "groqModel", "deviceId"):
                         if key in payload:
                             cfg[key] = str(payload[key])
+                    if "webhookSecret" in cfg:
+                        cfg["webhookSecret"] = _clean_webhook_secret(cfg.get("webhookSecret"))
                     user["webhookUrl"] = _webhook_url(uid_key, headers)
                     _persist_user(users, uid_key, user)
                     activate_user_config(uid_key, user)
                 else:
                     CONFIG_OVERRIDE.update(payload)
+                    if "webhookSecret" in CONFIG_OVERRIDE:
+                        CONFIG_OVERRIDE["webhookSecret"] = _clean_webhook_secret(CONFIG_OVERRIDE.get("webhookSecret"))
                     _save_config(CONFIG_OVERRIDE)
                 return respond(200, {"ok": True})
 

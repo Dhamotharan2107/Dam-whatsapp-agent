@@ -102,6 +102,7 @@
   .event-badge.replied { border-color: #bfe7d9; background: #f0fbf7; color: #0b7d5e; }
   .event-badge.unsubscribed { border-color: #ddd6fe; background: #f5f3ff; color: #6d28d9; }
   .event-badge.duplicate { border-color: #fde68a; background: #fffbeb; color: #b45309; }
+  .event-badge.test { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
   .event-badge.error, .event-badge.invalid_signature, .event-badge.invalid_json, .event-badge.invalid_payload { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
   .event-body { margin-top: 6px; font-size: 12.5px; font-weight: 600; white-space: pre-wrap; word-break: break-word; }
   .event-meta { margin-top: 5px; font-size: 11px; color: var(--muted); line-height: 1.5; word-break: break-word; }
@@ -160,6 +161,7 @@
       <div class="row"><span>Email</span><span id="userEmail">—</span></div>
       <div class="row"><span>Phone</span><span id="userPhone">—</span></div>
       <div class="row"><span>WaGate URL</span><span id="wagateUrl">—</span></div>
+      <div class="row"><span>Device ID</span><span id="waDevice">—</span></div>
       <div class="webhook">
         <small style="color:var(--muted-2);font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;">Receiving webhook</small>
         <code id="webhookUrl">—</code>
@@ -290,6 +292,10 @@
           <div class="field"><label for="waWagateToken">WaGate token</label><input id="waWagateToken" placeholder="your-wagate-token" /></div>
           <div class="field"><label for="waVerifyToken">Verify token</label><input id="waVerifyToken" placeholder="your-verify-token" /></div>
         </div>
+        <div class="grid-2">
+          <div class="field"><label for="waWebhookSecret">WaGate signing secret</label><input id="waWebhookSecret" placeholder="whsec_..." /><small>Copy from WaGate Developer Studio → AI agent (starts with whsec_). Required to verify signed triggers.</small></div>
+          <div class="field"><label for="waDeviceId">Device ID (optional)</label><input id="waDeviceId" placeholder="leave empty to auto-detect" /><small>Use this specific WaGate device for test sends and replies.</small></div>
+        </div>
         <div class="webhook-box"><small style="font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted-2);">Your receiving webhook</small><code id="waWebhook">—</code></div>
         <button class="btn primary" id="waSave">Save WaGate connection</button>
         <div class="test-send" style="margin-top:2px;">
@@ -373,6 +379,7 @@
         invalid_signature: 'Bad signature',
         invalid_json: 'Bad JSON',
         invalid_payload: 'Bad payload',
+        test: 'Test event',
         error: 'Error'
       };
       return labels[status] || String(status || 'received');
@@ -407,7 +414,7 @@
           '<time>' + esc(timeText(ev.at)) + '</time></div>' +
           '<div class="event-body">' + esc(bodyText) + '</div>';
         if (metaBits.length) html += '<div class="event-meta">' + esc(metaBits.join(' · ')) + '</div>';
-        if (ev.reason && status === 'ignored') html += '<div class="event-meta">' + esc(ev.reason) + '</div>';
+        if (ev.reason) html += '<div class="event-meta">' + esc(ev.reason) + '</div>';
         if (ev.replyPreview) html += '<div class="event-meta">↪ ' + esc(ev.replyPreview) + '</div>';
         if (ev.error) html += '<div class="event-meta error-text">' + esc(ev.error) + '</div>';
         if (ev.payloadPreview) {
@@ -450,8 +457,10 @@
       if (useDraft) {
         var draftUrl = $('waWagateUrl') ? $('waWagateUrl').value.trim() : '';
         var draftToken = $('waWagateToken') ? $('waWagateToken').value.trim() : '';
+        var draftDevice = $('waDeviceId') ? $('waDeviceId').value.trim() : '';
         if (draftUrl) body.wagateUrl = draftUrl;
         if (draftToken) body.wagateToken = draftToken;
+        if (draftDevice) body.deviceId = draftDevice;
       }
       if (btn) { btn.disabled = true; btn.textContent = 'Testing…'; }
       msg(messageId, to ? 'Checking WaGate token and sending test message…' : 'Checking WaGate token…', true);
@@ -500,12 +509,15 @@
       $('userPhone').textContent = s.phone || '—';
       var cfg = s.config || {};
       $('wagateUrl').textContent = cfg.wagateUrl || '—';
+      $('waDevice').textContent = cfg.deviceId || 'Auto-detect';
       $('webhookUrl').textContent = s.webhookUrl || '';
       $('waWebhook').textContent = s.webhookUrl || '—';
       $('wagateStatus').textContent = cfg.wagateToken ? 'Ready' : 'Missing';
       $('groqStatus').textContent = cfg.groqKey ? 'Ready' : 'Missing';
       if (!$('waWagateUrl').value) $('waWagateUrl').value = cfg.wagateUrl || '';
       if (!$('waVerifyToken').value) $('waVerifyToken').value = cfg.verifyToken || '';
+      $('waWebhookSecret').value = cfg.webhookSecret || '';
+      $('waDeviceId').value = cfg.deviceId || '';
       $('waGroqModel').value = cfg.groqModel || 'meta-llama/llama-3.1-8b-instant';
       renderServers(s);
     }
@@ -578,7 +590,9 @@
         post('wagate', {
           wagateUrl: $('waWagateUrl').value.trim() || 'https://wagate.opendrap.website/v1',
           wagateToken: $('waWagateToken').value.trim(),
-          verifyToken: $('waVerifyToken').value.trim()
+          verifyToken: $('waVerifyToken').value.trim(),
+          webhookSecret: $('waWebhookSecret').value.trim(),
+          deviceId: $('waDeviceId').value.trim()
         }).then(function (data) { applySession(data, 'waMsg'); }).catch(function () { msg('waMsg', 'Cannot reach the server.'); });
       });
 

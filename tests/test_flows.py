@@ -1,8 +1,11 @@
 """Smoke tests for the multi-agent router (no server required)."""
 
+import hashlib
+import hmac
 import json
 import os
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -271,7 +274,7 @@ class HttpTests(unittest.TestCase):
                 mock.patch.object(core.requests, "post", return_value=send_response) as post_mock:
             status, _, data = self.call(
                 "POST", "/api/wagate",
-                {"action": "test", "to": "+91 98765 43210"},
+                {"action": "test", "to": "+91 98765 43210", "deviceId": "dev-override"},
                 headers=auth_headers,
             )
         self.assertEqual(status, 200)
@@ -280,6 +283,7 @@ class HttpTests(unittest.TestCase):
         self.assertTrue(data["sent"])
         self.assertEqual(data["to"], "919876543210")
         self.assertEqual(data["messageId"], "wa-msg-1")
+        self.assertEqual(data["deviceId"], "dev-override")
         get_mock.assert_called_once()
         self.assertEqual(get_mock.call_args.args[0], "https://wagate.test/v1/devices")
         self.assertEqual(
@@ -289,9 +293,87 @@ class HttpTests(unittest.TestCase):
         post_mock.assert_called_once()
         self.assertEqual(
             post_mock.call_args.args[0],
-            "https://wagate.test/v1/devices/dev-1/messages",
+            "https://wagate.test/v1/devices/dev-override/messages",
         )
         self.assertEqual(post_mock.call_args.kwargs["json"]["to"], "919876543210")
+
+    def test_wagate_signature_formats(self):
+        secret = "whsec_test_secret"
+        raw = b'{"id":"evt_test","type":"webhook.test"}'
+        timestamp = int(time.time())
+        digest = hmac.new(
+            secret.encode(), f"{timestamp}.".encode() + raw, hashlib.sha256
+        ).hexdigest()
+        self.assertTrue(core.verify_webhook_signature(
+            raw, f"t={timestamp},v1={digest}", secret=secret,
+        ))
+        self.assertFalse(core.verify_webhook_signature(
+            raw, f"t={timestamp},v1={'0' * 64}", secret=secret,
+        ))
+        self.assertFalse(core.verify_webhook_signature(
+            raw, f"t={timestamp - 1000},v1={digest}", secret=secret,
+        ))
+        legacy = hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+        self.assertTrue(core.verify_webhook_signature(raw, legacy, secret=secret))
+        self.assertTrue(core.verify_webhook_signature(raw, f"sha256={legacy}", secret=secret))
+        self.assertEqual(core._clean_webhook_secret("a" * 32), "")
+        self.assertEqual(core._clean_webhook_secret(secret), secret)
+
+    def test_wagate_envelope_parse(self):
+        payload = {
+            "id": "evt_9f2c",
+            "type": "message.received",
+            "api_version": "2026-10-12",
+            "created": 1760270400,
+            "connection_id": 12,
+            "data": {
+                "channel": "whatsapp",
+                "message": {"id": 48213, "wamid": "wamid.HBg", "type": "text", "text": "hi there"},
+                "contact": {"id": "15551234567", "name": "Dana"},
+            },
+        }
+        sender, msg_id, text, button = core.parse_incoming(payload)
+        self.assertEqual(sender, "15551234567")
+        self.assertEqual(msg_id, "evt_9f2c")
+        self.assertEqual(text, "hi there")
+        self.assertIsNone(button)
+
+    def test_signed_wagate_envelope_webhook_logged(self):
+        uid = "uidtestevt902"
+        self.addCleanup(self._cleanup_events, uid)
+        secret = "whsec_testsecret"
+        users = self._fake_user(uid)
+        users[uid]["config"]["webhookSecret"] = secret
+        payload = {
+            "id": "evt_signed_1",
+            "type": "message.received",
+            "data": {
+                "channel": "whatsapp",
+                "message": {"id": 1, "wamid": "wamid.1", "type": "text", "text": "hello"},
+                "contact": {"id": "15550001111"},
+            },
+        }
+        raw = json.dumps(payload).encode()
+        timestamp = int(time.time())
+        digest = hmac.new(
+            secret.encode(), f"{timestamp}.".encode() + raw, hashlib.sha256
+        ).hexdigest()
+        old_secret = core.WA_WEBHOOK_SECRET
+        self.addCleanup(setattr, core, "WA_WEBHOOK_SECRET", old_secret)
+        with mock.patch.object(core, "_load_users", return_value=users), \
+                mock.patch.object(core, "_save_config", lambda *a, **k: None), \
+                mock.patch.object(core, "deliver", lambda *a, **k: None):
+            status, _, response = core.route(
+                "POST", f"/{uid}/webhook", {}, raw,
+                {"WAGate-Signature": f"t={timestamp},v1={digest}"},
+            )
+        self.assertEqual(status, 200)
+        data = json.loads(response.decode())
+        self.assertTrue(data["ok"])
+        event = core._list_wagate_events(uid)[0]
+        self.assertEqual(event["status"], "replied")
+        self.assertEqual(event["sender"], "15550001111")
+        self.assertEqual(event["text"], "hello")
 
     def test_wagate_invalid_token_reports_error(self):
         uid = "uidtestwg802"
