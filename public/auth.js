@@ -61,7 +61,12 @@
 
   function authPost(action, payload) {
     var body = Object.assign({}, payload || {}, { action: action });
-    if (session && session.uid) { body.uid = session.uid; body.token = session.token; }
+    if (session && session.uid) {
+      body.uid = session.uid;
+      body.token = session.token;
+      // Sent so setup steps still work when the server has no writable disk.
+      body.user = session;
+    }
     return nativeFetch('/api/auth/' + action, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

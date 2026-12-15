@@ -704,6 +704,12 @@ def _save_users(users: Dict[str, Dict[str, str]]) -> None:
         print("Failed to write users:", e)
 
 
+def _persist_user(users: Dict[str, Any], uid: str, user: Dict[str, Any]) -> None:
+    """Store a resolved user (including client-supplied sessions) then save."""
+    users[uid] = user
+    _save_users(users)
+
+
 def _load_config() -> Dict[str, str]:
     """Load stored global config from config.json."""
     try:
@@ -848,6 +854,14 @@ def _auth_user(
         return None, None
     users = users if users is not None else _load_users()
     key, user = _find_user(users, uid=uid)
+
+    # Vercel has no writable persistent filesystem. When the on-disk account is
+    # missing, accept the client-supplied session object from the wizard.
+    if not user:
+        supplied = payload.get("user") or payload.get("session")
+        if isinstance(supplied, dict) and str(supplied.get("uid") or "") == uid:
+            key, user = uid, supplied
+
     if not user or not token or not hmac.compare_digest(str(user.get("sessionToken", "")), token):
         return None, None
     return key, user
@@ -1907,7 +1921,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 cfg["verifyToken"] = str(payload.get("verifyToken") or cfg.get("verifyToken") or "")
                 cfg["webhookSecret"] = str(payload.get("webhookSecret") or cfg.get("webhookSecret") or secrets.token_hex(16))
                 user["webhookUrl"] = _webhook_url(uid_key, headers)
-                _save_users(users)
+                _persist_user(users, uid_key, user)
                 activate_user_config(uid_key, user)
                 return respond(200, {
                     "ok": True,
@@ -1922,7 +1936,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 cfg = user.setdefault("config", {})
                 cfg["groqKey"] = str(payload.get("groqKey") or cfg.get("groqKey") or "")
                 cfg["groqModel"] = str(payload.get("groqModel") or cfg.get("groqModel") or "meta-llama/llama-3.1-8b-instant")
-                _save_users(users)
+                _persist_user(users, uid_key, user)
                 activate_user_config(uid_key, user)
                 return respond(200, {
                     "ok": True,
@@ -1989,7 +2003,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                         return respond(404, {"ok": False, "error": "server not found"})
                     user["mcpServers"] = [s for s in servers if s.get("id") != server_id]
 
-                _save_users(users)
+                _persist_user(users, uid_key, user)
                 activate_user_config(uid_key, user)
                 return respond(200, {
                     "ok": True,
@@ -2007,7 +2021,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                         if key in payload:
                             cfg[key] = str(payload[key])
                     user["webhookUrl"] = _webhook_url(uid_key, headers)
-                    _save_users(users)
+                    _persist_user(users, uid_key, user)
                     activate_user_config(uid_key, user)
                 else:
                     CONFIG_OVERRIDE.update(payload)
