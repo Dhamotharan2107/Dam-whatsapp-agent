@@ -1612,8 +1612,15 @@ def _wa_device() -> str:
     return ""
 
 
-def _wagate_post(payload: Dict[str, Any], device_id: Optional[str] = None) -> Dict[str, Any]:
-    """POST to /v1/devices/{device}/messages and return a structured result."""
+def _wagate_post(payload: Dict[str, Any], device_id: Optional[str] = None,
+                 allow_lid_fallback: bool = False) -> Dict[str, Any]:
+    """POST to /v1/devices/{device}/messages and return a structured result.
+
+    WhatsApp privacy can deliver an incoming ``from`` as a numeric LID (a
+    14-15 digit identifier, not a phone number). WaGate rejects that value as
+    an invalid phone number, so when a webhook reply fails with
+    ``invalid_number`` we retry the same recipient as ``<digits>@lid``.
+    """
     device = str(device_id or "").strip() or _wa_device()
     if not WA_API_TOKEN:
         return {
@@ -1630,52 +1637,77 @@ def _wagate_post(payload: Dict[str, Any], device_id: Optional[str] = None) -> Di
             "error": "No WaGate device ID configured or connected.",
         }
     url = f"{WA_API_URL}/devices/{quote(str(device), safe='')}/messages"
-    try:
-        r = requests.post(url, json=payload, headers=_wa_headers(), timeout=15)
-    except Exception as exc:  # pragma: no cover - network dependent
-        print("WAGATE send error:", exc)
+
+    def attempt(send_payload: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            r = requests.post(url, json=send_payload, headers=_wa_headers(), timeout=15)
+        except Exception as exc:  # pragma: no cover - network dependent
+            print("WAGATE send error:", exc)
+            return {
+                "ok": False,
+                "sent": False,
+                "stage": "send",
+                "deviceId": device,
+                "error": f"Could not reach WaGate: {str(exc)[:220]}",
+            }
+        if not r.ok:
+            detail = _response_detail(r)
+            error = f"WaGate send failed (HTTP {r.status_code})" + (f": {detail}" if detail else "")
+            print("WAGATE send error:", error)
+            return {
+                "ok": False,
+                "sent": False,
+                "stage": "send",
+                "deviceId": device,
+                "httpStatus": r.status_code,
+                "error": error[:400],
+            }
+        try:
+            data = r.json()
+        except Exception:
+            data = {}
+        message_id = ""
+        status = ""
+        if isinstance(data, dict):
+            message_id = str(
+                data.get("id") or data.get("message_id") or data.get("messageId") or ""
+            )
+            status = str(data.get("status") or "")
+            nested = data.get("data")
+            if not message_id and isinstance(nested, dict):
+                message_id = str(nested.get("id") or nested.get("message_id") or "")
         return {
-            "ok": False,
-            "sent": False,
-            "stage": "send",
-            "deviceId": device,
-            "error": f"Could not reach WaGate: {str(exc)[:220]}",
-        }
-    if not r.ok:
-        detail = _response_detail(r)
-        error = f"WaGate send failed (HTTP {r.status_code})" + (f": {detail}" if detail else "")
-        print("WAGATE send error:", error)
-        return {
-            "ok": False,
-            "sent": False,
-            "stage": "send",
+            "ok": True,
+            "sent": True,
             "deviceId": device,
             "httpStatus": r.status_code,
-            "error": error[:400],
+            "messageId": message_id,
+            "status": status,
         }
-    try:
-        data = r.json()
-    except Exception:
-        data = {}
-    message_id = ""
-    status = ""
-    if isinstance(data, dict):
-        message_id = str(
-            data.get("id") or data.get("message_id") or data.get("messageId") or ""
-        )
-        status = str(data.get("status") or "")
-        nested = data.get("data")
-        if not message_id and isinstance(nested, dict):
-            message_id = str(nested.get("id") or nested.get("message_id") or "")
-    return {
-        "ok": True,
-        "sent": True,
-        "deviceId": device,
-        "httpStatus": r.status_code,
-        "messageId": message_id,
-        "status": status,
-    }
 
+    result = attempt(payload)
+    if result.get("ok") or not allow_lid_fallback:
+        return result
+    target = str(payload.get("to") or "").strip()
+    if (
+        result.get("httpStatus") == 400
+        and "invalid_number" in str(result.get("error") or "").lower()
+        and "@" not in target
+        and target.isdigit()
+        and 14 <= len(target) <= 15
+    ):
+        retry_payload = dict(payload)
+        retry_payload["to"] = f"{target}@lid"
+        retried = attempt(retry_payload)
+        retried["lidFallback"] = True
+        retried["routedAs"] = retry_payload["to"]
+        if not retried.get("ok") and retried.get("error") and result.get("error"):
+            if retried["error"] != result["error"]:
+                retried["error"] = (
+                    f"{result['error']} (LID retry: {retried['error']})"
+                )[:600]
+        return retried
+    return result
 
 def _response_detail(response: Any) -> str:
     """Best-effort short error/message text from a requests response."""
@@ -1852,8 +1884,17 @@ def _wagate_test(
     return result
 
 
-def send_text(to: str, body: str, device_id: Optional[str] = None) -> Dict[str, Any]:
-    return _wagate_post({"to": _wa_number(to), "text": body}, device_id=device_id)
+def send_text(
+    to: str,
+    body: str,
+    device_id: Optional[str] = None,
+    allow_lid_fallback: bool = False,
+) -> Dict[str, Any]:
+    return _wagate_post(
+        {"to": _wa_number(to), "text": body},
+        device_id=device_id,
+        allow_lid_fallback=allow_lid_fallback,
+    )
 
 
 def send_buttons(
@@ -1861,18 +1902,22 @@ def send_buttons(
     body: str,
     buttons: List[Dict[str, str]],
     device_id: Optional[str] = None,
+    allow_lid_fallback: bool = False,
 ) -> Dict[str, Any]:
     """WaGate sends native quick replies through templates; plain text options always work."""
     labels = [str(button.get("title") or "").strip() for button in buttons[:3]]
     ids = [str(button.get("id") or "").strip() for button in buttons[:3]]
     lines = [f"{index}. {label}" for index, label in enumerate(labels, 1) if label]
     if not lines:
-        return send_text(to, body, device_id=device_id)
+        return send_text(
+            to, body, device_id=device_id, allow_lid_fallback=allow_lid_fallback
+        )
     _WA_OPTIONS[to] = (time.time() + 900, ids)
     return send_text(
         to,
         f"{body}\n\n" + "\n".join(lines) + "\n\nReply with the number.",
         device_id=device_id,
+        allow_lid_fallback=allow_lid_fallback,
     )
 
 
@@ -1899,14 +1944,19 @@ def deliver(
     to: str,
     replies: List[Dict[str, Any]],
     device_id: Optional[str] = None,
+    allow_lid_fallback: bool = False,
 ) -> Dict[str, Any]:
     results: List[Dict[str, Any]] = []
     for msg in replies:
         if msg["type"] == "text":
-            results.append(send_text(to, msg["body"], device_id=device_id))
+            results.append(send_text(
+                to, msg["body"], device_id=device_id,
+                allow_lid_fallback=allow_lid_fallback,
+            ))
         elif msg["type"] == "buttons":
             results.append(send_buttons(
-                to, msg["body"], msg.get("buttons", []), device_id=device_id
+                to, msg["body"], msg.get("buttons", []),
+                device_id=device_id, allow_lid_fallback=allow_lid_fallback,
             ))
     sent = sum(1 for result in results if result.get("ok"))
     errors = [str(result.get("error")) for result in results if not result.get("ok") and result.get("error")]
@@ -2930,7 +2980,8 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             if (text or "").strip().lower() in STOP_WORDS:
                 unsubscribe_reply = "You've been unsubscribed. Reply START anytime to reconnect."
                 delivery = send_text(
-                    sender, unsubscribe_reply, device_id=incoming_device
+                    sender, unsubscribe_reply, device_id=incoming_device,
+                    allow_lid_fallback=True,
                 )
                 if not isinstance(delivery, dict):
                     delivery = {}
@@ -2969,7 +3020,8 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             try:
                 result = build_reply(sender, text, button)
                 delivery = deliver(
-                    sender, result["replies"], device_id=incoming_device
+                    sender, result["replies"], device_id=incoming_device,
+                    allow_lid_fallback=True,
                 )
             except Exception as exc:
                 _safe_record_wagate_event(

@@ -405,8 +405,11 @@ class HttpTests(unittest.TestCase):
         }
         captured = {}
 
-        def fake_deliver(to, replies, device_id=None):
-            captured.update(to=to, replies=replies, device_id=device_id)
+        def fake_deliver(to, replies, device_id=None, allow_lid_fallback=False):
+            captured.update(
+                to=to, replies=replies, device_id=device_id,
+                allow_lid_fallback=allow_lid_fallback,
+            )
             error = "WaGate send failed (HTTP 401): token expired"
             return {
                 "ok": False, "sent": 0, "total": len(replies),
@@ -424,6 +427,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(data["sent"], 0)
         self.assertIn("HTTP 401", data["error"])
         self.assertEqual(captured["device_id"], "dev_14211")
+        self.assertTrue(captured["allow_lid_fallback"])
         self.assertEqual(captured["to"], "249988789616731")
 
         event = core._list_wagate_events(uid)[0]
@@ -433,6 +437,43 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(event["replyCount"], len(captured["replies"]))
         self.assertIn("HTTP 401", event["error"])
         self.assertIn("send failed", event["reason"].lower())
+
+    def test_webhook_replies_via_lid_jid_for_lid_sender(self):
+        uid = "uidtestevt904"
+        self.addCleanup(self._cleanup_events, uid)
+        payload = {
+            "device_id": "dev_14211",
+            "event": "message.received",
+            "from": "249988789616731",
+            "message": "Hi",
+            "message_id": "msg.lid.1",
+            "type": "text",
+        }
+        calls = []
+
+        def fake_post(url, json=None, headers=None, timeout=None):
+            calls.append(json["to"])
+            if str(json["to"]).endswith("@lid"):
+                return FakeResponse(202, {"id": "lid-out-1", "status": "queued"})
+            return FakeResponse(400, {
+                "error": "invalid_number: invalid_number_for_country_91",
+            })
+
+        with mock.patch.object(core, "activate_user_config", lambda *a, **k: None), \
+                mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \
+                mock.patch.object(core, "WA_API_URL", "https://wagate.test/v1"), \
+                mock.patch.object(core.requests, "post", side_effect=fake_post):
+            status, _, data = self.call("POST", f"/{uid}/webhook", payload)
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["delivered"])
+        self.assertEqual(data["deviceId"], "dev_14211")
+        self.assertTrue(calls)
+        self.assertTrue(all(str(target).endswith("@lid") for target in calls[1::2]))
+        event = core._list_wagate_events(uid)[0]
+        self.assertEqual(event["status"], "replied")
+        self.assertEqual(event["deviceId"], "dev_14211")
+        self.assertTrue(event["sentMessageIds"])
 
     def test_wagate_post_accepts_202_and_reports_details(self):
         response = FakeResponse(202, {"id": "msg-123", "status": "queued"})
@@ -470,6 +511,61 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(result["deviceId"], "dev_14211")
         self.assertIn("HTTP 400", result["error"])
         self.assertIn("device is offline", result["error"])
+
+    def test_wagate_post_retries_lid_jid_for_invalid_number(self):
+        invalid = FakeResponse(400, {
+            "error": "invalid_number: invalid_number_for_country_91",
+        })
+        accepted = FakeResponse(202, {"id": "lid-msg-1", "status": "queued"})
+        with mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \
+                mock.patch.object(core, "WA_API_URL", "https://wagate.test/v1"), \
+                mock.patch.object(
+                    core.requests, "post", side_effect=[invalid, accepted]
+                ) as post:
+            result = core._wagate_post(
+                {"to": "249988789616731", "text": "hi"},
+                device_id="dev_14211",
+                allow_lid_fallback=True,
+            )
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["sent"])
+        self.assertTrue(result["lidFallback"])
+        self.assertEqual(result["routedAs"], "249988789616731@lid")
+        self.assertEqual(result["messageId"], "lid-msg-1")
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(post.call_args_list[0].kwargs["json"]["to"],
+                         "249988789616731")
+        self.assertEqual(post.call_args_list[1].kwargs["json"]["to"],
+                         "249988789616731@lid")
+        self.assertEqual(
+            post.call_args_list[1].args[0],
+            "https://wagate.test/v1/devices/dev_14211/messages",
+        )
+
+    def test_wagate_post_does_not_lid_retry_without_flag(self):
+        invalid = FakeResponse(400, {"error": "invalid_number: bad number"})
+        with mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \
+                mock.patch.object(core, "WA_API_URL", "https://wagate.test/v1"), \
+                mock.patch.object(core.requests, "post", return_value=invalid) as post:
+            result = core._wagate_post(
+                {"to": "249988789616731", "text": "hi"},
+                device_id="dev_14211",
+            )
+        self.assertFalse(result["ok"])
+        self.assertEqual(post.call_count, 1)
+
+    def test_wagate_post_does_not_lid_retry_other_errors(self):
+        failed = FakeResponse(401, {"error": "invalid_token"})
+        with mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \
+                mock.patch.object(core, "WA_API_URL", "https://wagate.test/v1"), \
+                mock.patch.object(core.requests, "post", return_value=failed) as post:
+            result = core._wagate_post(
+                {"to": "249988789616731", "text": "hi"},
+                device_id="dev_14211",
+                allow_lid_fallback=True,
+            )
+        self.assertFalse(result["ok"])
+        self.assertEqual(post.call_count, 1)
 
     def test_wagate_post_missing_config_returns_error(self):
         with mock.patch.object(core, "WA_API_TOKEN", ""):
