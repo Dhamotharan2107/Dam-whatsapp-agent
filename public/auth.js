@@ -72,10 +72,10 @@
     document.querySelectorAll('.auth-btn').forEach(function (b) { b.disabled = on; });
   }
 
-  var STEP_ORDER = ['account', 'wagate', 'connection', 'groq', 'done'];
+  var STEP_ORDER = ['account', 'wagate', 'connection', 'groq', 'mcp', 'done'];
   function progress() {
     var index = step === 'login' ? 0 : STEP_ORDER.indexOf(step) + 1;
-    var total = 6;
+    var total = 7;
     var html = '<div class="auth-progress">';
     for (var i = 1; i <= total; i += 1) html += '<span class="' + (i <= index ? 'on' : '') + '"></span>';
     return html + '</div>';
@@ -93,7 +93,7 @@
     }
     if (step === 'account') {
       return '<section class="auth-step" data-step="account">' +
-        '<h2>Create your account</h2><p>Step 1 of 4. These details belong only to your WhatsApp workspace.</p>' +
+        '<h2>Create your account</h2><p>Step 1 of 5. These details belong only to your WhatsApp workspace.</p>' +
         field('authName', 'Full name', 'Your name') +
         field('authPhone', 'Phone number', '+91 98765 43210', 'tel') +
         field('authEmail', 'Email', 'you@example.com', 'email') +
@@ -105,7 +105,7 @@
     }
     if (step === 'wagate') {
       return '<section class="auth-step" data-step="wagate">' +
-        '<h2>Connect WaGate</h2><p>Step 2 of 4. Add the sending URL and token from your WaGate dashboard.</p>' +
+        '<h2>Connect WaGate</h2><p>Step 2 of 5. Add the sending URL and token from your WaGate dashboard.</p>' +
         field('authWagateUrl', 'WaGate URL', 'https://wagate.opendrap.website/v1', 'text', 'The base URL used to send WhatsApp messages.') +
         field('authWagateToken', 'WaGate token', 'your-wagate-token') +
         field('authVerifyToken', 'WaGate verify token', 'your-verify-token', 'text', 'Used to verify the webhook challenge from WaGate.') +
@@ -116,7 +116,7 @@
       var url = (session && session.webhookUrl) || '';
       return '<section class="auth-step" data-step="connection">' +
         '<h2>Your webhook is ready</h2>' +
-        '<p>Step 3 of 4. Copy this unique URL and paste it as the receiving webhook in WaGate. Your user id is ' +
+        '<p>Step 3 of 5. Copy this unique URL and paste it as the receiving webhook in WaGate. Your user id is ' +
         esc(session && session.uid ? session.uid : '') + '.</p>' +
         '<code class="auth-webhook" id="authWebhook">' + esc(url) + '</code>' +
         '<div class="auth-row"><button class="auth-btn" id="authCopy">Copy URL</button>' +
@@ -125,11 +125,36 @@
     }
     if (step === 'groq') {
       return '<section class="auth-step" data-step="groq">' +
-        '<h2>Connect GroqCloud</h2><p>Step 4 of 4. Add your Groq API key and the model name to use for replies.</p>' +
+        '<h2>Connect GroqCloud</h2><p>Step 4 of 5. Add your Groq API key and the model name to use for replies.</p>' +
         field('authGroqKey', 'Groq API key', 'gsk_...') +
         field('authGroqModel', 'Model name', 'meta-llama/llama-3.1-8b-instant', 'text', 'Example: meta-llama/llama-3.1-8b-instant') +
         '<div class="auth-error" id="authError"></div>' +
-        '<button class="auth-btn primary" id="authGo">Finish setup</button></section>';
+        '<button class="auth-btn primary" id="authGo">Save &amp; continue</button></section>';
+    }
+    if (step === 'mcp') {
+      var servers = (session && session.mcpServers) || [];
+      var list = servers.length
+        ? servers.map(function (s) {
+            return '<div class="tpl-item" data-mcp="' + esc(s.id) + '"><strong>' + esc(s.name) +
+              ' <span class="auth-hint">' + esc(s.transport) + '</span></strong>' +
+              '<button type="button" data-mcp-act="test">Test</button>' +
+              '<button type="button" data-mcp-act="delete">Delete</button></div>';
+          }).join('')
+        : '<p class="auth-hint">No MCP servers yet. Add one below, or skip and do it in the workflow builder.</p>';
+      return '<section class="auth-step" data-step="mcp">' +
+        '<h2>Connect MCP servers</h2><p>Step 5 of 5. Add as many Model Context Protocol servers as you need. HTTP, SSE and stdio commands are supported.</p>' +
+        field('authMcpName', 'Connection name', 'Filesystem MCP') +
+        '<div class="auth-field"><label for="authMcpTransport">Transport</label>' +
+        '<select id="authMcpTransport"><option value="http">HTTP / Streamable HTTP</option>' +
+        '<option value="sse">SSE</option><option value="stdio">stdio / local command</option></select></div>' +
+        field('authMcpUrl', 'Server URL', 'https://mcp.example.com/mcp') +
+        field('authMcpCommand', 'Local command', 'npx -y @modelcontextprotocol/server-filesystem /data', 'text', 'Only needed for stdio transport.') +
+        field('authMcpToken', 'Access token (optional)', 'Bearer token') +
+        '<button class="auth-btn" id="authMcpAdd">Add connection</button>' +
+        '<div class="tpl-list">' + list + '</div>' +
+        '<div class="auth-error" id="authError"></div>' +
+        '<div class="auth-row"><button class="auth-btn primary" id="authGo">Continue</button>' +
+        '<button class="auth-btn" id="authMcpSkip">Skip for now</button></div></section>';
     }
     return '<section class="auth-step auth-done" data-step="done">' +
       '<div class="check">✅</div><h2>Setup complete</h2>' +
@@ -162,6 +187,32 @@
       if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { copy.textContent = 'Copied'; });
       else { copy.textContent = 'Copy the URL above'; }
     });
+    var addMcp = $('#authMcpAdd');
+    if (addMcp) addMcp.addEventListener('click', addMcpServer);
+    var skipMcp = $('#authMcpSkip');
+    if (skipMcp) skipMcp.addEventListener('click', function () { step = 'done'; render(); });
+    var mcpList = document.querySelector('.tpl-list');
+    if (mcpList && step === 'mcp') {
+      mcpList.addEventListener('click', function (event) {
+        var item = event.target.closest('[data-mcp]');
+        if (!item) return;
+        var id = item.getAttribute('data-mcp');
+        var action = event.target.closest('[data-mcp-act]');
+        if (!action) return;
+        var act = action.getAttribute('data-mcp-act');
+        error('');
+        setBusy(true);
+        authPost(act === 'test' ? 'mcp_test' : 'mcp_delete', { id: id })
+          .then(function (data) {
+            setBusy(false);
+            if (!data.ok) { error(data.error || 'Action failed'); return; }
+            if (data.session) saveSession(data.session);
+            if (data.message) { error(data.message); }
+            render();
+          })
+          .catch(function () { error('Cannot reach the server'); setBusy(false); });
+      });
+    }
     var workflow = $('#authWorkflow');
     if (workflow) workflow.addEventListener('click', function () {
       location.href = 'workflow-builder.html';
@@ -175,6 +226,29 @@
     if (logout) logout.addEventListener('click', function () {
       clearSession(); step = 'login'; render();
     });
+  }
+
+  function addMcpServer() {
+    if (busy) return;
+    var transport = ($('#authMcpTransport') && $('#authMcpTransport').value) || 'http';
+    var payload = {
+      name: val('#authMcpName'),
+      transport: transport,
+      url: val('#authMcpUrl'),
+      command: val('#authMcpCommand'),
+      accessToken: val('#authMcpToken')
+    };
+    if (!payload.name) { error('Give the connection a name.'); return; }
+    if (transport === 'stdio' && !payload.command) { error('A command is required for stdio.'); return; }
+    if (transport !== 'stdio' && !payload.url) { error('A URL is required for HTTP/SSE.'); return; }
+    error('');
+    setBusy(true);
+    authPost('mcp_add', payload).then(function (data) {
+      setBusy(false);
+      if (!data.ok) { error(data.error || 'Could not add MCP server'); return; }
+      if (data.session) saveSession(data.session);
+      render();
+    }).catch(function () { error('Cannot reach the server'); setBusy(false); });
   }
 
   function submit() {
@@ -232,7 +306,7 @@
       }).then(function (data) {
         if (!data.ok) { error(data.error || 'Could not save Groq details'); setBusy(false); return; }
         saveSession(data.session);
-        step = 'done'; render();
+        step = 'mcp'; render();
       }).catch(function () { error('Cannot reach the server'); setBusy(false); });
     }
   }

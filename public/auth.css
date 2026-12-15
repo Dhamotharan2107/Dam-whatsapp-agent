@@ -63,6 +63,10 @@
   word-break: break-all;
 }
 .auth-note { font-size: 11px; color: var(--muted, #8194ad); line-height: 1.6; }
+.tpl-list { display: flex; flex-direction: column; gap: 6px; max-height: 140px; overflow-y: auto; margin-top: 8px; }
+.tpl-item { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 1px solid var(--border, #23314a); border-radius: 9px; background: rgba(10, 20, 36, .6); font-size: 11.5px; }
+.tpl-item strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-item button { border: 1px solid var(--border, #23314a); background: transparent; color: var(--muted, #8194ad); border-radius: 7px; padding: 4px 8px; font-size: 10.5px; }
 .auth-done { text-align: center; padding: 8px 0 2px; }
 .auth-done .check { font-size: 38px; margin-bottom: 6px; }
 @media (max-width: 520px) {

@@ -770,6 +770,53 @@ def _webhook_url(uid: str, headers: Optional[Dict[str, str]] = None) -> str:
     return f"{base.rstrip('/')}/{uid}/webhook"
 
 
+def _mcp_test(spec: Dict[str, Any]) -> Dict[str, Any]:
+    """Best-effort reachability test for one MCP server connection."""
+    transport = str(spec.get("transport") or "http").strip().lower()
+    url = str(spec.get("url") or "").strip()
+    token = str(spec.get("token") or "").strip()
+    command = str(spec.get("command") or "").strip()
+
+    headers: Dict[str, str] = {"Accept": "application/json, text/event-stream"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    if transport == "stdio":
+        if not command:
+            return {"ok": False, "error": "A command is required for stdio transport"}
+        return {"ok": True, "message": "Command stored. stdio servers need a local runtime to execute."}
+
+    if not url:
+        return {"ok": False, "error": "A URL is required for HTTP/SSE transport"}
+
+    try:
+        if transport == "sse":
+            response = requests.get(url, headers={**headers, "Accept": "text/event-stream"}, stream=True, timeout=8)
+            if response.status_code < 400:
+                # Reading one line is enough to prove the stream responds.
+                next(response.iter_lines(decode_unicode=True), None)
+                response.close()
+                return {"ok": True, "message": "SSE endpoint responded"}
+            return {"ok": False, "error": f"HTTP {response.status_code}"}
+
+        payload = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "dam-whatsapp-agent", "version": "1.0"},
+            },
+        }
+        response = requests.post(url, json=payload, headers=headers, timeout=8)
+        if response.status_code < 400:
+            return {"ok": True, "message": "MCP endpoint responded"}
+        return {"ok": False, "error": f"HTTP {response.status_code}"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)[:160]}
+
+
 def _session_payload(uid: str, user: Dict[str, Any], headers: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     cfg = user.get("config") or {}
     return {
@@ -780,6 +827,7 @@ def _session_payload(uid: str, user: Dict[str, Any], headers: Optional[Dict[str,
         "phone": user.get("phone", ""),
         "webhookUrl": user.get("webhookUrl") or _webhook_url(uid, headers),
         "config": cfg,
+        "mcpServers": user.get("mcpServers") or [],
     }
 
 
@@ -1802,6 +1850,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                         "groqModel": "meta-llama/llama-3.1-8b-instant",
                     },
                     "createdAt": time.time(),
+                    "mcpServers": [],
                 }
                 users[uid] = user
                 _save_users(users)
@@ -1873,6 +1922,74 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 return respond(200, {
                     "ok": True,
                     "message": "Groq connected",
+                    "session": _session_payload(uid_key, user, headers),
+                })
+
+            if action in ("mcp_list", "mcp_add", "mcp_update", "mcp_delete", "mcp_test"):
+                uid_key, user = _auth_user(payload, headers, users)
+                if not user:
+                    return respond(401, {"ok": False, "error": "invalid session"})
+                servers = user.setdefault("mcpServers", [])
+
+                if action == "mcp_list":
+                    return respond(200, {
+                        "ok": True,
+                        "servers": servers,
+                        "session": _session_payload(uid_key, user, headers),
+                    })
+
+                if action == "mcp_test":
+                    spec = payload.get("server")
+                    if not isinstance(spec, dict):
+                        spec = next((s for s in servers if s.get("id") == payload.get("id")), None)
+                    if not isinstance(spec, dict):
+                        return respond(400, {"ok": False, "error": "server not found"})
+                    result = _mcp_test(spec)
+                    return respond(200 if result.get("ok") else 400, result)
+
+                if action == "mcp_add":
+                    transport = str(payload.get("transport") or "http").strip().lower()
+                    url = str(payload.get("url") or "").strip()
+                    command = str(payload.get("command") or "").strip()
+                    name = str(payload.get("name") or "").strip()[:60]
+                    if not name:
+                        return respond(400, {"ok": False, "error": "server name is required"})
+                    if transport == "stdio" and not command:
+                        return respond(400, {"ok": False, "error": "command is required for stdio"})
+                    if transport != "stdio" and not url:
+                        return respond(400, {"ok": False, "error": "URL is required for HTTP/SSE"})
+                    servers.append({
+                        "id": f"mcp_{secrets.token_hex(3)}",
+                        "name": name,
+                        "transport": transport,
+                        "url": url,
+                        "command": command,
+                        "token": str(payload.get("accessToken") or payload.get("mcpToken") or ""),
+                        "enabled": True,
+                    })
+                elif action == "mcp_update":
+                    server_id = str(payload.get("id") or "")
+                    spec = next((s for s in servers if s.get("id") == server_id), None)
+                    if not spec:
+                        return respond(404, {"ok": False, "error": "server not found"})
+                    for key in ("name", "transport", "url", "command"):
+                        if key in payload:
+                            spec[key] = str(payload[key])
+                    if "accessToken" in payload or "mcpToken" in payload:
+                        spec["token"] = str(payload.get("accessToken") or payload.get("mcpToken") or "")
+                    spec["enabled"] = bool(payload.get("enabled", spec.get("enabled", True)))
+                elif action == "mcp_delete":
+                    server_id = str(payload.get("id") or "")
+                    if not any(s.get("id") == server_id for s in servers):
+                        return respond(404, {"ok": False, "error": "server not found"})
+                    user["mcpServers"] = [s for s in servers if s.get("id") != server_id]
+
+                _save_users(users)
+                activate_user_config(uid_key, user)
+                return respond(200, {
+                    "ok": True,
+                    "message": "MCP connections updated",
+                    "servers": user.get("mcpServers") or [],
                     "session": _session_payload(uid_key, user, headers),
                 })
 

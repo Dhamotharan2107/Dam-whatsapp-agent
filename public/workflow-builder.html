@@ -592,6 +592,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
       <span>Templates</span>
     </button>
+    <button class="btn" id="btnMcp" title="Connect multiple MCP servers">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8 7.5 10.8 16M16 7.5 13.2 16M8.4 6h7.2"/></svg>
+      <span>MCP</span>
+    </button>
     <a class="btn primary" href="chat-ui.html">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
       Open chat
@@ -757,6 +761,42 @@
     <div class="modal-foot" style="padding-top:18px;">
       <button class="btn" data-close="confirmOverlay">Cancel</button>
       <button class="btn danger" id="confirmYes">Delete</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MCP connections modal ============ -->
+<div class="overlay" id="mcpOverlay" hidden>
+  <div class="modal" style="max-width:560px;" role="dialog" aria-modal="true" aria-labelledby="mcpModalTitle">
+    <div class="modal-head">
+      <div>
+        <h3 id="mcpModalTitle">Multi-MCP Connect</h3>
+        <p>Add, test and manage multiple Model Context Protocol servers for this workspace.</p>
+      </div>
+      <button class="modal-close" data-close="mcpOverlay" aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="grid-2">
+        <div class="field"><label for="mcpName">Connection name</label><input id="mcpName" maxlength="60" placeholder="Filesystem MCP" /></div>
+        <div class="field">
+          <label for="mcpTransport">Transport</label>
+          <select id="mcpTransport">
+            <option value="http">HTTP / Streamable HTTP</option>
+            <option value="sse">SSE</option>
+            <option value="stdio">stdio / local command</option>
+          </select>
+        </div>
+      </div>
+      <div class="field"><label for="mcpUrl">Server URL</label><input id="mcpUrl" placeholder="https://mcp.example.com/mcp" /></div>
+      <div class="field"><label for="mcpCommand">Local command (stdio)</label><input id="mcpCommand" placeholder="npx -y @modelcontextprotocol/server-filesystem /data" /></div>
+      <div class="field"><label for="mcpToken">Access token (optional)</label><input id="mcpToken" placeholder="Bearer token" /></div>
+      <div class="panel-head" style="margin:6px 0 0;"><span>Connected servers</span><button class="btn ghost" id="mcpRefresh" style="padding:3px 8px;font-size:9.5px;">Refresh</button></div>
+      <div class="tpl-list" id="mcpList"></div>
+      <div class="modal-error" id="mcpError" role="alert"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="mcpAdd">Add connection</button>
+      <button class="btn primary" id="mcpCloseDone">Done</button>
     </div>
   </div>
 </div>
@@ -1928,6 +1968,77 @@
   }
 
   /* ------------------------------------------------------------------
+     Multi-MCP connections
+  ------------------------------------------------------------------ */
+  let mcpServers = [];
+
+  function mcpError(message) { const el = $('#mcpError'); if (el) el.textContent = message || ''; }
+
+  function renderMcpList() {
+    const list = $('#mcpList');
+    if (!list) return;
+    if (!mcpServers.length) {
+      list.innerHTML = '<p class="tpl-empty">No MCP servers connected yet.</p>';
+      return;
+    }
+    list.innerHTML = mcpServers.map((s) => `
+      <div class="tpl-item" data-mcp="${esc(s.id || '')}">
+        <strong>${esc(s.name)} <span class="auth-hint">${esc(s.transport || 'http')}</span></strong>
+        <button type="button" data-mcp-act="test">Test</button>
+        <button type="button" data-mcp-act="delete">Delete</button>
+      </div>`).join('');
+  }
+
+  async function loadMcpServers() {
+    try {
+      const data = await api('/api/auth/mcp_list', {
+        method: 'POST', body: JSON.stringify({ action: 'mcp_list' })
+      });
+      if (data.ok) {
+        mcpServers = Array.isArray(data.servers) ? data.servers : [];
+        if (data.session) {
+          try { localStorage.setItem('wa-auth-v2', JSON.stringify(data.session)); } catch (err) {}
+        }
+      }
+      renderMcpList();
+    } catch (err) {
+      mcpError('Could not load MCP connections.');
+    }
+  }
+
+  function openMcpModal() {
+    mcpError('');
+    renderMcpList();
+    loadMcpServers();
+    openModal('#mcpOverlay');
+  }
+
+  async function addMcpServer() {
+    const transport = $('#mcpTransport').value;
+    const payload = {
+      action: 'mcp_add',
+      name: $('#mcpName').value.trim(),
+      transport,
+      url: $('#mcpUrl').value.trim(),
+      command: $('#mcpCommand').value.trim(),
+      accessToken: $('#mcpToken').value.trim(),
+    };
+    if (!payload.name) { mcpError('Give the connection a name.'); return; }
+    if (transport === 'stdio' && !payload.command) { mcpError('A command is required for stdio.'); return; }
+    if (transport !== 'stdio' && !payload.url) { mcpError('A URL is required for HTTP/SSE.'); return; }
+    try {
+      const data = await api('/api/auth/mcp_add', { method: 'POST', body: JSON.stringify(payload) });
+      if (!data.ok) { mcpError(data.error || 'Could not add connection.'); return; }
+      mcpServers = Array.isArray(data.servers) ? data.servers : mcpServers;
+      if (data.session) {
+        try { localStorage.setItem('wa-auth-v2', JSON.stringify(data.session)); } catch (err) {}
+      }
+      $('#mcpName').value = ''; $('#mcpUrl').value = ''; $('#mcpCommand').value = ''; $('#mcpToken').value = '';
+      mcpError(''); renderMcpList(); toast('MCP connection added');
+    } catch (err) { mcpError('Could not reach the server.'); }
+  }
+
+  /* ------------------------------------------------------------------
      Wiring
   ------------------------------------------------------------------ */
   function bind() {
@@ -2005,6 +2116,32 @@
       fillTemplate(tpl);
     });
 
+    $('#btnMcp').addEventListener('click', openMcpModal);
+    $('#mcpRefresh').addEventListener('click', loadMcpServers);
+    $('#mcpAdd').addEventListener('click', addMcpServer);
+    $('#mcpCloseDone').addEventListener('click', () => closeModal('#mcpOverlay'));
+    $('#mcpList').addEventListener('click', async (event) => {
+      const item = event.target.closest('[data-mcp]');
+      if (!item) return;
+      const action = event.target.closest('[data-mcp-act]');
+      if (!action) return;
+      const id = item.dataset.mcp;
+      const act = action.dataset.mcpAct;
+      mcpError('');
+      try {
+        const data = await api(`/api/auth/${act === 'test' ? 'mcp_test' : 'mcp_delete'}`, {
+          method: 'POST', body: JSON.stringify({ action: act === 'test' ? 'mcp_test' : 'mcp_delete', id })
+        });
+        if (!data.ok) { mcpError(data.error || 'Action failed'); return; }
+        if (data.session) {
+          try { localStorage.setItem('wa-auth-v2', JSON.stringify(data.session)); } catch (err) {}
+        }
+        if (act === 'delete') mcpServers = Array.isArray(data.servers) ? data.servers : mcpServers.filter((s) => s.id !== id);
+        if (data.message) mcpError(data.message);
+        renderMcpList();
+      } catch (err) { mcpError('Could not reach the server.'); }
+    });
+
     $('#btnSettings').addEventListener('click', () => {
       $('#fApi').value = state.apiBase || '';
       $('#settingsError').textContent = '';
@@ -2034,7 +2171,7 @@
     document.addEventListener('keydown', (event) => {
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
       if (event.key === 'Escape') {
-        ['#agentOverlay', '#confirmOverlay', '#settingsOverlay', '#templateOverlay'].forEach((sel) => {
+        ['#agentOverlay', '#confirmOverlay', '#settingsOverlay', '#templateOverlay', '#mcpOverlay'].forEach((sel) => {
           if (!$(sel).hidden) closeModal(sel);
         });
       }
