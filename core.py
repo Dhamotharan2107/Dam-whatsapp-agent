@@ -2616,7 +2616,7 @@ def _claim_incoming(
     button: Optional[str] = None,
     extra_ids: Optional[List[str]] = None,
 ) -> bool:
-    """Claim an incoming message once across retries, instances and cold starts."""
+    """Claim an incoming message by id and a short-lived content fingerprint."""
     scope_key = str(scope or "global").strip().lower() or "global"
     keys: List[Tuple[str, int]] = []
     primary = str(msg_id).strip() if msg_id else ""
@@ -2628,12 +2628,9 @@ def _claim_incoming(
             key = f"in:{scope_key}:id:{value}"
             if all(existing != key for existing, _ in keys):
                 keys.append((key, _MESSAGE_DEDUPE_TTL))
-    if not keys:
-        # Some WaGate deployments omit message ids; fall back to a short-lived
-        # content fingerprint so retries of the same event still collapse.
-        raw = f"{sender or ''}\x00{text or ''}\x00{button or ''}"
-        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
-        keys.append((f"in:{scope_key}:content:{digest}", _CONTENT_DEDUPE_TTL))
+    raw = f"{sender or ''}\x00{text or ''}\x00{button or ''}"
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+    keys.append((f"in:{scope_key}:content:{digest}", _CONTENT_DEDUPE_TTL))
     for key, ttl in keys:
         if not _claim_local_seen(key, ttl):
             return False

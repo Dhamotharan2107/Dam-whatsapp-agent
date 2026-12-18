@@ -381,6 +381,36 @@ class HttpTests(unittest.TestCase):
         self.assertTrue(second[2].get("duplicate"))
         self.assertEqual(len(delivered), 1)
 
+    def test_webhook_duplicate_content_with_new_ids_is_ignored(self):
+        uid = "uidtestevt908"
+        self.addCleanup(self._cleanup_events, uid)
+        payload = {
+            "event": "message.received",
+            "from": "919777666333",
+            "message": "duplicate content with new ids",
+            "message_id": "msg.content.new.1",
+        }
+        delivered = []
+
+        def fake_deliver(*args, **kwargs):
+            delivered.append(args)
+            return {
+                "ok": True, "sent": 1, "total": 1,
+                "messageIds": ["msg.out.dup.3"], "errors": [], "error": "",
+                "deviceId": "dev-1",
+            }
+
+        with mock.patch.object(core, "activate_user_config", lambda *a, **k: None), \
+                mock.patch.object(core, "deliver", fake_deliver):
+            first = self.call("POST", f"/{uid}/webhook", payload)
+            second = self.call(
+                "POST", f"/{uid}/webhook",
+                {**payload, "message_id": "msg.content.new.2"},
+            )
+        self.assertTrue(first[2]["ok"])
+        self.assertTrue(second[2].get("duplicate"))
+        self.assertEqual(len(delivered), 1)
+
     def test_webhook_paused_does_not_generate_or_send(self):
         uid = "uidtestpause801"
         users = self._fake_user(uid)
