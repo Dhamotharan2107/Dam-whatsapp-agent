@@ -3,12 +3,12 @@
 A small, deployable project that combines:
 
 1. **A visual, node-based workflow builder** for a multi-agent WhatsApp assistant.
-2. **A Vercel Python serverless API** with RAG over a profile + clinic knowledge base, WAGATE delivery and Groq replies.
+2. **A Vercel Python serverless API** with RAG over a profile knowledge base, WAGATE delivery and Groq replies.
 3. **A live chat UI** that talks to the same API, so switching the agent in the builder changes who answers the chat.
 
 ```
 WhatsApp ──▶ WAGATE ──▶ /api/webhook ──┐
-                                       ├─▶ active agent ─▶ RAG (profile / clinic) ─▶ Groq
+                                       ├─▶ active agent ─▶ RAG (profile / custom docs) ─▶ Groq
 Browser chat ─────────▶ /api/chat ─────┘                          │
                                                                   └─▶ WAGATE send (text + numbered options)
 Builder ──────────────▶ /api/agent  (which agent is live)
@@ -46,13 +46,12 @@ Add the environment variables from `.env.example` in the Vercel project settings
 
 ## Demo script (the requested behaviour)
 
-1. Open the builder. **Clinic** is live; Recruiter and Freelance are dimmed with `OFF`.
-2. Watch the green dashed arrow: it runs from the WhatsApp inbox to the Clinic node.
-3. Click **Recruiter** (card or the large demo toggle) → Recruiter becomes `LIVE`, Clinic goes `OFF`.
-4. Open the chat → the header says **Recruiter Agent** and the greeting is hiring-focused.
-5. In the chat, type `stop recruiter and use clinic` → the bot acknowledges the switch and the clinic greeting appears. The builder syncs on its next refresh/sync.
-6. In the builder, click **Clinic** again → back to appointments.
-7. Click **Book appointment** in the chat → name → preferred slot → mobile → reference `CL-xxxx`.
+1. Open the builder. **Recruiter** is live; Freelance is dimmed with `OFF`.
+2. Watch the green dashed arrow: it runs from the WhatsApp inbox to the Recruiter node.
+3. Click **Freelance** (card or the large demo toggle) → Freelance becomes `LIVE`, Recruiter goes `OFF`.
+4. Open the chat → the header says **Freelance Agent** and the greeting is project-focused.
+5. In the chat, type `stop freelance and use recruiter` → the bot acknowledges the switch and the recruiter greeting appears. The builder syncs on its next refresh/sync.
+6. In the builder, click **Recruiter** again → back to hiring answers.
 
 Only one agent ever answers. If a visitor asks about another domain, the live agent offers a switch button instead of answering out of character.
 
@@ -68,8 +67,7 @@ dam-whatsapp-agent/
 │   ├── chat.py         # GET/POST /api/chat    web chat transport
 │   └── webhook.py      # GET/POST /api/webhook WAGATE verification + messages
 ├── knowledge/
-│   ├── profile.md      # personal RAG knowledge base
-│   └── clinic.md       # clinic RAG knowledge base (sample data)
+│   └── profile.md      # personal RAG knowledge base
 ├── core.py             # config, KB loading, agents, booking flow, RAG, routing, HTTP router
 ├── dev_server.py       # local static server + API, loads .env
 ├── public/
@@ -83,10 +81,10 @@ dam-whatsapp-agent/
 
 ### Builder features
 
-- **Three default agents** — Recruiter, Freelance, Clinic. Clinic is live on first load.
+- **Two default agents** — Recruiter and Freelance. Recruiter is live on first load.
 - **Single-active invariant** — activating a node deactivates the others. Clicking the live node keeps it live (no accidental empty inbox).
 - **Drag & drop** — pointer-based, works with mouse and touch, stays inside the canvas, positions persist in `localStorage`.
-- **Add agent** — name, type (recruiter / freelance / clinic / support / sales / custom), emoji, accent colour, description, routing keywords and greeting. Custom agents are registered with the API so the chat can actually use them.
+- **Add agent** — name, type (recruiter / freelance / support / sales / custom), emoji, accent colour, description, routing keywords and greeting. Custom agents are registered with the API so the chat can actually use them.
 - **Edit / delete** — inline modal, delete confirmation, at least one agent is always kept.
 - **Connection lines** — SVG bezier arrows from the WhatsApp inbox to each agent; the live path is animated and green.
 - **Demo mode** — large ON/OFF toggles at the top, plus a live WhatsApp-style preview you can type into.
@@ -106,9 +104,8 @@ dam-whatsapp-agent/
 | --- | --- | --- |
 | Recruiter | Profile KB | skills, experience, CTC/notice, interview scheduling |
 | Freelance | Profile KB | services, past work, stack, quote intake |
-| Clinic | Clinic KB (sample data) | book appointment (slot filling), timings, doctors, fees/insurance, location, reports, emergency |
 
-The knowledge bases are markdown files: `knowledge/profile.md` and `knowledge/clinic.md`. Edit them directly and restart the dev server. Replace the clinic file with a real clinic's information before using it for a client — the current details are realistic sample data for the CommAI demo. If a file is missing, `core.py` falls back to a short inline summary so the bot still answers.
+The built-in knowledge base is a markdown file: `knowledge/profile.md`. Edit it directly and restart the dev server. If the file is missing, `core.py` falls back to a short inline summary so the bot still answers. Additional documents can be uploaded in the workflow builder for per-agent RAG.
 
 Retrieval is a dependency-free BM25-lite index (`KnowledgeBase`), so no vector database or extra package is needed on the serverless runtime. It stems plurals, expands everyday wording through a small synonym map (`timings → hours`, `booking → appointment`, `fees → consultation`), and boosts section headings so "Sunday timings" lands on `Hours:` instead of the address block. Low-confidence matches hand off to a human instead of returning an unrelated chunk. Swapping in Chroma/FAISS only requires changing `KNOWLEDGE`.
 
@@ -121,8 +118,8 @@ Retrieval is a dependency-free BM25-lite index (`KnowledgeBase`), so no vector d
 ```json
 {
   "ok": true,
-  "active": "clinic",
-  "agents": [{ "id": "clinic", "name": "Clinic Agent", "icon": "🏥", "accent": "#a78bfa", "quickReplies": [] }],
+  "active": "recruiter",
+  "agents": [{ "id": "recruiter", "name": "Recruiter Agent", "icon": "💼", "accent": "#3b82f6", "quickReplies": [] }],
   "storage": "memory",
   "config": { "groq": false, "wagate": false }
 }
@@ -154,14 +151,14 @@ Response:
 ```json
 {
   "ok": true,
-  "agent": { "id": "clinic", "name": "Clinic Agent", "icon": "🏥" },
+  "agent": { "id": "recruiter", "name": "Recruiter Agent", "icon": "💼" },
   "replies": [
     { "type": "text", "body": "Sure, let's book it. What is the patient's full name?" }
   ],
   "engine": "flow",
   "switched": false,
-  "active": "clinic",
-  "booking": true
+  "active": "recruiter",
+  "booking": false
 }
 ```
 
@@ -171,6 +168,8 @@ Response:
 
 - `GET` is the legacy Meta-style verification endpoint (`hub.verify_token` vs `WA_WEBHOOK_SECRET`). WaGate does not need it.
 - `POST` accepts WaGate events (`{"event":"message.received","from":"919...","message":"hi"}`) plus Meta Cloud API shapes. Duplicate message ids are ignored.
+- Duplicate deliveries are collapsed using the message id (with a nested `wamid` / content fallback) in Postgres/Redis so retries do not trigger multiple replies. Outgoing echoes (`fromMe`) are ignored.
+- Group, broadcast, status and newsletter messages are ignored; replies are only sent to 1:1 chats.
 - When `WA_WEBHOOK_SECRET` is set, every POST must carry a valid `X-Signature` HMAC-SHA256 of the raw body, otherwise the API returns `401`.
 
 Connect WaGate after deploying:
@@ -202,7 +201,7 @@ Health, active agent, agent ids, and which integrations are configured.
 | `WA_WEBHOOK_SECRET` | yes for webhook | Secret for `X-Signature` HMAC verification. |
 | `VERIFY_TOKEN` | no | Legacy Meta-style `hub.verify_token` value. |
 | `OWNER_NUMBER` | no | Receives booking requests and handoffs. |
-| `DEFAULT_AGENT` | no | Agent live on a cold boot. Default `clinic`. |
+| `DEFAULT_AGENT` | no | Agent live on a cold boot. Default `recruiter`. |
 | `UPSTASH_REDIS_REST_URL` / `_TOKEN` | no | Shares the active agent + custom agents across serverless instances. |
 
 ### State and production notes
@@ -221,7 +220,7 @@ Health, active agent, agent ids, and which integrations are configured.
 python3 -m unittest discover -s tests -v
 ```
 
-The suite exercises the router directly (no server needed): greeting, clinic booking, switching via natural language, button payloads, recruiter/freelance answers, knowledge-base retrieval ranking, low-confidence handoff, custom agent registration, and webhook parsing.
+The suite exercises the router directly (no server needed): greeting, switching via natural language, button payloads, recruiter/freelance answers, knowledge-base retrieval ranking, low-confidence handoff, custom agent registration, and webhook parsing.
 
 ---
 

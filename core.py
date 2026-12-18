@@ -1,7 +1,7 @@
 """
 Multi-agent WhatsApp assistant — shared core.
 
-One inbox, several specialist agents (Recruiter / Freelance / Clinic + custom).
+One inbox, several specialist agents (Recruiter / Freelance + custom).
 Exactly one agent is "live" at a time; the workflow builder flips that switch
 through ``POST /api/agent`` and every incoming conversation is handled by the
 active agent.
@@ -28,6 +28,7 @@ import math
 import os
 import re
 import secrets
+import threading
 import time
 from http.server import BaseHTTPRequestHandler
 
@@ -126,7 +127,7 @@ DATABASE_URL = (
 ).strip()
 _DB_SCHEMA_READY = False
 
-DEFAULT_AGENT = os.environ.get("DEFAULT_AGENT", "clinic").strip().lower() or "clinic"
+DEFAULT_AGENT = os.environ.get("DEFAULT_AGENT", "recruiter").strip().lower() or "recruiter"
 PORTFOLIO = "https://dhamotharan.in"
 EMAIL = "contact@dhamotharan.in"
 PHONE = "+91 76395 75867"
@@ -554,82 +555,6 @@ DEFAULT_AGENTS: List[Dict[str, Any]] = [
         "prompt": FREELANCE_PROMPT,
         "knowledge": "profile",
     },
-    {
-        "id": "clinic",
-        "name": "Clinic Agent",
-        "icon": "🏥",
-        "accent": "#a78bfa",
-        "description": "Patient care: appointments, timings, doctors, fees, reports and directions.",
-        "keywords": [
-            "appointment", "doctor", "clinic", "patient", "fever", "consultation", "hospital",
-            "booking", "book", "tooth", "dental", "skin", "child", "report", "scan", "medicine",
-            "timing", "timings", "fee", "fees", "insurance", "emergency",
-        ],
-        "greeting": (
-            "Welcome to Bharath Clinic 🏥 I can book an appointment, share doctor timings, fees and directions. "
-            "How can I help you today?"
-        ),
-        "quick_replies": [
-            {"id": "C_BOOK", "title": "Book appointment"},
-            {"id": "C_TIMINGS", "title": "Timings"},
-            {"id": "C_DOCTORS", "title": "Doctors"},
-            {"id": "C_FEES", "title": "Fees & insurance"},
-            {"id": "C_LOCATION", "title": "Location"},
-        ],
-        "buttons": {
-            "C_BOOK": {
-                "text": "Sure, let's book it. What is the patient's full name?",
-                "booking": True,
-            },
-            "C_TIMINGS": {
-                "text": (
-                    "Clinic hours:\n• Mon–Sat: 9:00 AM – 1:00 PM and 5:00 PM – 8:30 PM\n"
-                    "• Sunday: 9:00 AM – 12:00 PM (emergency and urgent care only)\n"
-                    "• Emergency care: 24/7"
-                ),
-                "next": ["C_BOOK", "C_LOCATION"],
-            },
-            "C_DOCTORS": {
-                "text": (
-                    "Our doctors:\n• Dr. R. Kumar — General Medicine (15+ yrs)\n• Dr. S. Meenakshi — Pediatrics\n"
-                    "• Dr. A. Rajan — Orthopedics\n• Dr. P. Divya — Dermatology\n• Dr. K. Suresh — Cardiology\n"
-                    "• Dr. N. Priya — Dental\nVisiting specialists are by appointment only."
-                ),
-                "next": ["C_BOOK", "C_FEES"],
-            },
-            "C_FEES": {
-                "text": (
-                    "Fees:\n• General consultation: Rs 500\n• Specialist consultation: Rs 700–900\n"
-                    "• Follow-up within 15 days: Rs 250\nCash, UPI, cards and cashless insurance are accepted. "
-                    "Bring your policy card for insurance."
-                ),
-                "next": ["C_BOOK", "C_LOCATION"],
-            },
-            "C_LOCATION": {
-                "text": (
-                    "Bharath Clinic\n12, GST Road, Chrompet, Chennai 600044.\n"
-                    "Landmark: opposite Chrompet bus depot. Phone/WhatsApp: " + PHONE
-                ),
-                "next": ["C_BOOK", "C_TIMINGS"],
-            },
-            "C_REPORTS": {
-                "text": (
-                    "Most lab reports are ready the same day and can be sent on WhatsApp. "
-                    "Home sample collection can be booked before 10:00 AM."
-                ),
-                "next": ["C_BOOK", "C_FEES"],
-            },
-            "C_EMERGENCY": {
-                "text": (
-                    "For chest pain, breathing difficulty, heavy bleeding or stroke symptoms, call " + PHONE +
-                    " or the national ambulance service 108 immediately. Please do not wait for a chat reply."
-                ),
-                "next": ["C_BOOK", "C_LOCATION"],
-            },
-        },
-        "prompt": CLINIC_PROMPT,
-        "knowledge": "clinic",
-    },
 ]
 
 AGENTS: Dict[str, Dict[str, Any]] = {a["id"]: a for a in DEFAULT_AGENTS}
@@ -985,7 +910,9 @@ def _set_knowledge_overrides(raw: Any) -> None:
         value = str(kb or "").strip().lower()
         if not key or not value:
             continue
-        overrides[key] = value if value in ("profile", "clinic") else (_slug(value, "profile")[:48] or "profile")
+        if value == "clinic":
+            value = "profile"
+        overrides[key] = value if value == "profile" else (_slug(value, "profile")[:48] or "profile")
     _STATE["knowledge_overrides"] = overrides
     _persist_state()
 
@@ -1044,6 +971,14 @@ def _db_connect():
                         key TEXT PRIMARY KEY,
                         value JSONB NOT NULL,
                         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """
+                )
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS dam_webhook_messages (
+                        key TEXT PRIMARY KEY,
+                        expires_at TIMESTAMPTZ NOT NULL
                     )
                     """
                 )
@@ -1405,6 +1340,14 @@ def activate_user_config(uid: str, user: Optional[Dict[str, Any]] = None) -> Non
     _save_config(CONFIG_OVERRIDE)
 
 
+def _whatsapp_automation_enabled() -> bool:
+    """Return the active user's automation state; existing users default to on."""
+    value = CONFIG_OVERRIDE.get("whatsappEnabled", True)
+    if isinstance(value, str):
+        return value.strip().lower() not in ("", "0", "false", "off", "no", "disabled")
+    return bool(value)
+
+
 def send_template(to: str, template_id: str, language: str = "en",
                   components: Optional[List[Any]] = None,
                   device_id: Optional[str] = None) -> Dict[str, Any]:
@@ -1500,10 +1443,8 @@ def register_custom_agents(items: Iterable[Dict[str, Any]]) -> List[str]:
             ]
         keywords = [str(k).strip().lower() for k in (raw.get("keywords") or []) if str(k).strip()][:20]
         knowledge = str(raw.get("knowledge") or "").strip().lower()
-        if knowledge in ("", "profile"):
+        if knowledge in ("", "profile", "clinic"):
             knowledge = "profile"
-        elif knowledge == "clinic":
-            knowledge = "clinic"
         else:
             knowledge = _slug(knowledge, "profile")[:48] or "profile"
         custom[aid] = {
@@ -1588,6 +1529,21 @@ def _wa_number(value: str) -> str:
     return digits or value
 
 
+_GROUP_JID_RE = re.compile(r"@(?:g\.us|broadcast|status|newsletter)(?:@.*)?$")
+_GROUP_FLAG_KEYS = (
+    "is_group", "isGroup", "is_group_chat", "isGroupChat", "group_chat",
+    "is_community", "isCommunity",
+)
+_GROUP_ID_KEYS = (
+    "from", "sender", "sender_id", "phone", "number", "chat_id", "chatId",
+    "chat", "group_id", "groupId", "remote_jid", "remoteJid", "to_jid", "toJid",
+)
+
+
+def _is_group_jid(value: Any) -> bool:
+    return isinstance(value, str) and bool(_GROUP_JID_RE.search(value.strip()))
+
+
 def _wa_device() -> str:
     """Use WA_DEVICE_ID, otherwise pick the first connected device from the org."""
     if WA_DEVICE_ID:
@@ -1635,6 +1591,13 @@ def _wagate_post(payload: Dict[str, Any], device_id: Optional[str] = None,
             "sent": False,
             "stage": "device",
             "error": "No WaGate device ID configured or connected.",
+        }
+    if _is_group_jid(str(payload.get("to") or "")):
+        return {
+            "ok": False,
+            "sent": False,
+            "stage": "group",
+            "error": "Group messages are disabled; replies are only sent to direct chats.",
         }
     url = f"{WA_API_URL}/devices/{quote(str(device), safe='')}/messages"
 
@@ -1706,31 +1669,6 @@ def _wagate_post(payload: Dict[str, Any], device_id: Optional[str] = None,
         retried["via"] = "messages"
         if retried.get("ok"):
             return retried
-        # Some WaGate versions reject @lid in the phone field; the group
-        # endpoint forwards a raw JID straight to the device, which lets us
-        # reply to WhatsApp LID senders without knowing their phone number.
-        text_body = str(
-            payload.get("text") or payload.get("message") or payload.get("body") or ""
-        )
-        if text_body:
-            group_url = (
-                f"{WA_API_URL}/devices/{quote(str(device), safe='')}/send-group"
-            )
-            group_result = attempt(
-                {"group_jid": lid_jid, "message": text_body},
-                post_url=group_url,
-            )
-            group_result["lidFallback"] = True
-            group_result["routedAs"] = lid_jid
-            group_result["via"] = "send-group"
-            if group_result.get("ok"):
-                return group_result
-            errors = [str(result.get("error") or ""), str(retried.get("error") or ""),
-                      str(group_result.get("error") or "")]
-            combined = " | ".join(err for err in errors if err)
-            if combined:
-                group_result["error"] = combined[:900]
-            return group_result
         errors = [str(result.get("error") or ""), str(retried.get("error") or "")]
         combined = " | ".join(err for err in errors if err)
         if combined:
@@ -2131,10 +2069,8 @@ def _booking_reply(sess: Dict[str, Any], text: str, agent: Dict[str, Any]) -> Li
 def _agent_knowledge_kb(agent: Dict[str, Any]) -> Tuple[Any, bool]:
     """Resolve the KB for an agent. Returns (kb, is_uploaded_document)."""
     knowledge = _effective_knowledge(agent).strip().lower()
-    if knowledge in ("", "profile"):
+    if knowledge in ("", "profile", "clinic"):
         return KNOWLEDGE.get("profile", PROFILE_KB), False
-    if knowledge == "clinic":
-        return KNOWLEDGE.get("clinic", CLINIC_KB), False
     scope = CONFIG_OVERRIDE.get("uid") or "global"
     doc_kb = _document_knowledge(scope, knowledge)
     if doc_kb is not None:
@@ -2415,10 +2351,90 @@ def _incoming_device_id(data: Any) -> Optional[str]:
     return None
 
 
+def _is_outgoing_payload(data: Dict[str, Any]) -> bool:
+    """Detect echoes of messages sent by the connected WhatsApp account itself."""
+    sources: List[Any] = [data]
+    for key in ("data", "payload"):
+        nested = data.get(key)
+        if isinstance(nested, dict):
+            sources.append(nested)
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        for key in ("from_me", "fromMe", "isFromMe", "is_from_me", "outgoing", "sent"):
+            if source.get(key) is True:
+                return True
+        direction = str(source.get("direction") or source.get("type") or "").strip().lower()
+        if direction in ("out", "outgoing", "sent", "message.sent", "message.outgoing"):
+            return True
+        message = source.get("message")
+        if isinstance(message, dict):
+            for key in ("from_me", "fromMe", "isFromMe", "is_from_me"):
+                if message.get(key) is True:
+                    return True
+    return False
+
+
+def _iter_group_sources(data: Any) -> Iterable[Dict[str, Any]]:
+    seen: set[int] = set()
+
+    def walk(value: Any, depth: int = 0) -> Iterable[Dict[str, Any]]:
+        if not isinstance(value, dict) or depth > 5 or id(value) in seen:
+            return
+        seen.add(id(value))
+        yield value
+        for key in ("data", "payload", "message", "key", "value"):
+            child = value.get(key)
+            if isinstance(child, dict):
+                yield from walk(child, depth + 1)
+        entry = value.get("entry")
+        if isinstance(entry, list):
+            for item in entry[:1]:
+                if not isinstance(item, dict):
+                    continue
+                changes = item.get("changes")
+                if not isinstance(changes, list):
+                    continue
+                for change in changes[:1]:
+                    if not isinstance(change, dict):
+                        continue
+                    nested = change.get("value")
+                    if isinstance(nested, dict):
+                        yield from walk(nested, depth + 1)
+                    messages = nested.get("messages")
+                    if isinstance(messages, list) and messages and isinstance(messages[0], dict):
+                        yield from walk(messages[0], depth + 1)
+
+    yield from walk(data)
+
+
+def _group_identity(data: Any) -> Optional[str]:
+    for source in _iter_group_sources(data):
+        objects = [source]
+        message = source.get("message")
+        if isinstance(message, dict):
+            objects.append(message)
+        key = source.get("key")
+        if isinstance(key, dict):
+            objects.append(key)
+        for obj in objects:
+            if any(obj.get(flag) is True for flag in _GROUP_FLAG_KEYS):
+                return "group"
+            for field in _GROUP_ID_KEYS:
+                value = obj.get(field)
+                if _is_group_jid(value):
+                    return str(value).strip()
+    return None
+
+
 def parse_incoming(data: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], str, Optional[str]]:
     """Accept WaGate envelope/flat events and Meta Cloud API-shaped payloads."""
     event = str(data.get("event") or data.get("type") or "").lower()
     if event and event not in ("message.received", "message"):
+        return None, None, "", None
+    if _is_outgoing_payload(data):
+        return None, None, "", None
+    if _group_identity(data):
         return None, None, "", None
 
     # Meta Cloud API shape: entry[0].changes[0].value.messages[0]
@@ -2492,19 +2508,142 @@ def parse_incoming(data: Dict[str, Any]) -> Tuple[Optional[str], Optional[str], 
 
 
 _SEEN: Dict[str, float] = {}
+_SEEN_LOCK = threading.Lock()
+_SEEN_TTL = 3600
+_MESSAGE_DEDUPE_TTL = 24 * 60 * 60
+_CONTENT_DEDUPE_TTL = 60
+
+
+def _claim_local_seen(key: str, ttl: int) -> bool:
+    """Return True when ``key`` was not already claimed in this process."""
+    now = time.time()
+    with _SEEN_LOCK:
+        if len(_SEEN) > 5000:
+            for stale in [k for k, exp in _SEEN.items() if exp <= now]:
+                _SEEN.pop(stale, None)
+        expires = _SEEN.get(key)
+        if expires and expires > now:
+            return False
+        _SEEN[key] = now + max(1, int(ttl))
+        return True
 
 
 def _seen(msg_id: Optional[str]) -> bool:
     if not msg_id:
         return False
-    now = time.time()
-    if len(_SEEN) > 2000:
-        for key in [k for k, t in _SEEN.items() if now - t > 3600]:
-            _SEEN.pop(key, None)
-    if msg_id in _SEEN:
-        return True
-    _SEEN[msg_id] = now
-    return False
+    return not _claim_local_seen(f"msg:{msg_id}", _SEEN_TTL)
+
+
+def _db_claim_message(key: str, ttl: int) -> Optional[bool]:
+    """Atomically claim a webhook key in Postgres. None when DB is unavailable."""
+    conn = _db_connect()
+    if conn is None:
+        return None
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO dam_webhook_messages (key, expires_at)
+                VALUES (%s, NOW() + make_interval(secs => %s))
+                ON CONFLICT (key) DO UPDATE
+                    SET expires_at = EXCLUDED.expires_at
+                    WHERE dam_webhook_messages.expires_at < NOW()
+                RETURNING key
+                """,
+                (key, int(ttl)),
+            )
+            row = cur.fetchone()
+        conn.commit()
+        return row is not None
+    except Exception as exc:
+        conn.rollback()
+        print("Postgres claim message error:", str(exc)[:180])
+        return None
+    finally:
+        try:
+            conn.close()
+        except Exception:
+            pass
+
+
+def _redis_claim_message(key: str, ttl: int) -> Optional[bool]:
+    """Atomically claim a webhook key in Upstash Redis. None when unavailable."""
+    if not _redis_available():
+        return None
+    try:
+        r = requests.post(
+            f"{REDIS_URL}/set/{quote(key, safe='')}/1",
+            params={"NX": "true", "EX": str(int(ttl))},
+            headers={"Authorization": f"Bearer {REDIS_TOKEN}"},
+            timeout=3,
+        )
+        r.raise_for_status()
+        result = (r.json() or {}).get("result")
+        return result == "OK"
+    except Exception as exc:  # pragma: no cover - network dependent
+        print("redis claim message error:", exc)
+        return None
+
+
+def _nested_message_ids(data: Dict[str, Any]) -> List[str]:
+    """Message identifiers carried inside WaGate's nested envelope payload."""
+    ids: List[str] = []
+    sources: List[Any] = [data]
+    for key in ("data", "payload"):
+        nested = data.get(key)
+        if isinstance(nested, dict):
+            sources.append(nested)
+    for source in sources:
+        if not isinstance(source, dict):
+            continue
+        message = source.get("message")
+        if not isinstance(message, dict):
+            continue
+        for key in ("wamid", "message_id", "id"):
+            value = message.get(key)
+            if isinstance(value, (str, int)) and str(value).strip():
+                text = str(value).strip()
+                if text not in ids:
+                    ids.append(text)
+    return ids
+
+
+def _claim_incoming(
+    scope: str,
+    msg_id: Optional[str],
+    sender: Optional[str] = None,
+    text: str = "",
+    button: Optional[str] = None,
+    extra_ids: Optional[List[str]] = None,
+) -> bool:
+    """Claim an incoming message once across retries, instances and cold starts."""
+    scope_key = str(scope or "global").strip().lower() or "global"
+    keys: List[Tuple[str, int]] = []
+    primary = str(msg_id).strip() if msg_id else ""
+    if primary:
+        keys.append((f"in:{scope_key}:id:{primary}", _MESSAGE_DEDUPE_TTL))
+    for extra in extra_ids or []:
+        value = str(extra or "").strip()
+        if value and value != primary:
+            key = f"in:{scope_key}:id:{value}"
+            if all(existing != key for existing, _ in keys):
+                keys.append((key, _MESSAGE_DEDUPE_TTL))
+    if not keys:
+        # Some WaGate deployments omit message ids; fall back to a short-lived
+        # content fingerprint so retries of the same event still collapse.
+        raw = f"{sender or ''}\x00{text or ''}\x00{button or ''}"
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+        keys.append((f"in:{scope_key}:content:{digest}", _CONTENT_DEDUPE_TTL))
+    for key, ttl in keys:
+        if not _claim_local_seen(key, ttl):
+            return False
+    for key, ttl in keys:
+        shared = _db_claim_message(key, ttl)
+        if shared is None:
+            shared = _redis_claim_message(key, ttl)
+        if shared is False:
+            return False
+    return True
 
 
 def _header(headers: Optional[Dict[str, str]], name: str) -> str:
@@ -2970,7 +3109,42 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             preview = _payload_preview(data)
             event_type = str(data.get("event") or data.get("type") or "")[:80]
             incoming_device = _incoming_device_id(data)
+            group_id = _group_identity(data)
             sender, msg_id, text, button = parse_incoming(data)
+            if not _whatsapp_automation_enabled():
+                _safe_record_wagate_event(
+                    event_scope,
+                    status="paused",
+                    reason="WhatsApp automation is switched off",
+                    eventType=event_type,
+                    sender=str(sender or ""),
+                    messageId=str(msg_id or ""),
+                    text=str(text or "")[:1000],
+                    button=str(button or ""),
+                    deviceId=incoming_device or "",
+                    payloadPreview=preview,
+                )
+                return respond(200, {
+                    "ok": True,
+                    "ignored": True,
+                    "disabled": True,
+                    "whatsappEnabled": False,
+                })
+            if group_id:
+                _safe_record_wagate_event(
+                    event_scope,
+                    status="ignored",
+                    reason="Group messages are not answered",
+                    eventType=event_type,
+                    sender=str(group_id),
+                    deviceId=incoming_device or "",
+                    payloadPreview=preview,
+                )
+                return respond(200, {
+                    "ok": True,
+                    "ignored": True,
+                    "reason": "group_message",
+                })
             if not sender or (not text and not button):
                 is_test = event_type.lower() == "webhook.test"
                 reason = (
@@ -2990,7 +3164,10 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                     payloadPreview=preview,
                 )
                 return respond(200, {"ok": True, "ignored": True})
-            if _seen(msg_id):
+            if not _claim_incoming(
+                event_scope, msg_id, sender, text, button,
+                extra_ids=_nested_message_ids(data),
+            ):
                 _safe_record_wagate_event(
                     event_scope,
                     status="duplicate",
@@ -3323,6 +3500,8 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                     cfg["webhookSecret"] = _clean_webhook_secret(cfg.get("webhookSecret") or "")
                 if "deviceId" in payload:
                     cfg["deviceId"] = str(payload.get("deviceId") or "").strip()
+                if "whatsappEnabled" in payload:
+                    cfg["whatsappEnabled"] = bool(payload.get("whatsappEnabled"))
                 user["webhookUrl"] = _webhook_url(uid_key, headers)
                 _persist_user(users, uid_key, user)
                 activate_user_config(uid_key, user)

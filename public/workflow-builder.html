@@ -574,7 +574,7 @@
       <small>WhatsApp · multi-agent routing</small>
     </div>
   </div>
-  <span class="chip" id="agentCount">1 of 3 live</span>
+  <span class="chip" id="agentCount">1 of 2 live</span>
   <div class="topbar-spacer"></div>
   <div class="topbar-actions">
     <button class="btn ghost" id="btnImport" title="Import workflow JSON">
@@ -585,7 +585,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/></svg>
       <span>Export</span>
     </button>
-    <button class="btn ghost" id="btnReset" title="Restore the default three agents">
+    <button class="btn ghost" id="btnReset" title="Restore the default agents">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
       <span>Reset</span>
     </button>
@@ -668,7 +668,7 @@
       <div class="ws-preview">
         <div class="ws-preview-head">
           <div class="avatar" id="previewAvatar">🏥</div>
-          <span id="previewName">Clinic Agent</span>
+          <span id="previewName">Recruiter Agent</span>
           <span class="dot pulse"></span>
         </div>
         <div class="ws-body" id="previewBody"></div>
@@ -721,7 +721,6 @@
             <select id="fType">
               <option value="recruiter">Recruiter</option>
               <option value="freelance">Freelance</option>
-              <option value="clinic">Clinic</option>
               <option value="support">Support</option>
               <option value="sales">Sales</option>
               <option value="custom">Custom</option>
@@ -740,7 +739,6 @@
           <label for="fKnowledge">Knowledge source</label>
           <select id="fKnowledge">
             <option value="profile">Profile (BM25)</option>
-            <option value="clinic">Clinic (BM25)</option>
           </select>
           <small>Choose an uploaded document for vector RAG, or a built-in knowledge base.</small>
         </div>
@@ -873,8 +871,8 @@
     <div class="modal-body">
       <div class="field">
         <label for="docKbName">Knowledge base name</label>
-        <input id="docKbName" maxlength="40" placeholder="e.g. clinic-policy" />
-        <small>Use this name in the agent's Knowledge source selector. Profile and clinic are reserved.</small>
+        <input id="docKbName" maxlength="40" placeholder="e.g. services-policy" />
+        <small>Use this name in the agent's Knowledge source selector. Profile is reserved.</small>
       </div>
       <div class="field">
         <label for="docFile">Upload file (PDF, MD or TXT)</label>
@@ -934,11 +932,10 @@
      Model
   ------------------------------------------------------------------ */
   const STORAGE_KEY = 'dam-agent-workflow/v2';
-  const EMOJIS = ['💼', '🧑‍💻', '🏥', '🎧', '📈', '🛟', '💬', '🤖', '⚙️', '🦷', '🚚', '🏦'];
+  const EMOJIS = ['💼', '🧑‍💻', '🎧', '📈', '🛟', '💬', '🤖', '⚙️', '🚚', '🏦'];
   const TYPE_META = {
     recruiter: { label: 'Hiring', icon: '💼', accent: '#3b82f6' },
     freelance: { label: 'Projects', icon: '🧑‍💻', accent: '#10b981' },
-    clinic: { label: 'Healthcare', icon: '🏥', accent: '#a78bfa' },
     support: { label: 'Support', icon: '🎧', accent: '#f59e0b' },
     sales: { label: 'Sales', icon: '📈', accent: '#ef4444' },
     custom: { label: 'Custom', icon: '🤖', accent: '#06d6a0' }
@@ -982,24 +979,6 @@
         { id: 'F_QUOTE', title: 'Get a quote' }
       ]
     },
-    {
-      id: 'clinic',
-      name: 'Clinic Agent',
-      type: 'clinic',
-      icon: '🏥',
-      accent: '#a78bfa',
-      description: 'Patient care: appointments, timings, doctors, fees, reports and directions.',
-      keywords: ['appointment', 'doctor', 'timings', 'fees', 'reports', 'insurance'],
-      greeting: 'Welcome to Bharath Clinic 🏥 I can book an appointment, share doctor timings, fees and directions. How can I help you today?',
-      knowledge: 'clinic',
-      quickReplies: [
-        { id: 'C_BOOK', title: 'Book appointment' },
-        { id: 'C_TIMINGS', title: 'Timings' },
-        { id: 'C_DOCTORS', title: 'Doctors' },
-        { id: 'C_FEES', title: 'Fees & insurance' },
-        { id: 'C_LOCATION', title: 'Location' }
-      ]
-    }
   ];
 
   const clone = (value) => JSON.parse(JSON.stringify(value));
@@ -1007,15 +986,15 @@
   function initialLayout() {
     const narrow = window.innerWidth < 900;
     return narrow
-      ? { hub: { x: 18, y: 22 }, spots: [{ x: 18, y: 210 }, { x: 18, y: 430 }, { x: 18, y: 650 }] }
-      : { hub: { x: 46, y: 300 }, spots: [{ x: 420, y: 54 }, { x: 420, y: 300 }, { x: 420, y: 546 }] };
+      ? { hub: { x: 18, y: 22 }, spots: [{ x: 18, y: 210 }, { x: 18, y: 430 }] }
+      : { hub: { x: 46, y: 300 }, spots: [{ x: 420, y: 130 }, { x: 420, y: 430 }] };
   }
 
   function freshState() {
     const layout = initialLayout();
     return {
       version: 2,
-      activeId: 'clinic',
+      activeId: 'recruiter',
       hub: layout.hub,
       agents: DEFAULT_AGENTS.map((agent, index) => ({
         ...clone(agent),
@@ -1094,10 +1073,14 @@
       if (!raw) return false;
       const parsed = JSON.parse(raw);
       if (!parsed || parsed.version !== 2 || !Array.isArray(parsed.agents) || !parsed.agents.length) return false;
+      const savedAgents = parsed.agents
+        .filter((a) => a && a.id !== 'clinic' && a.type !== 'clinic')
+        .map((a) => ({ ...a, knowledge: a.knowledge === 'clinic' ? 'profile' : a.knowledge }));
+      if (!savedAgents.length) return false;
       state = {
         ...freshState(),
         ...parsed,
-        agents: parsed.agents.map((a) => ({ ...a })),
+        agents: savedAgents,
         log: Array.isArray(parsed.log) ? parsed.log.slice(0, 14) : [],
         apiBase: typeof parsed.apiBase === 'string' ? parsed.apiBase : defaultApiBase(),
       };
@@ -1386,7 +1369,6 @@
     return {
       recruiter: 'Handles hiring conversations: skills, experience, CTC, notice period and interviews.',
       freelance: 'Client projects: websites, automation, WhatsApp bots, OCR and quotes.',
-      clinic: 'Patient care: appointments, timings, doctors, fees, reports and directions.',
       support: 'Answers product questions, order status, refunds and escalations.',
       sales: 'Qualifies leads, shares pricing and books demo calls.',
       custom: 'Describe what this agent should handle.'
@@ -1397,7 +1379,6 @@
     return {
       recruiter: 'job, hiring, role, interview, ctc, resume',
       freelance: 'website, automation, chatbot, quote, project',
-      clinic: 'appointment, doctor, timings, fees, insurance',
       support: 'support, help, refund, order, issue',
       sales: 'pricing, demo, plan, buy, sales',
       custom: ''
@@ -1431,7 +1412,7 @@
       ? 'Update the name, routing and look of this node.'
       : 'A new specialist that can take over the WhatsApp inbox.';
     $('#agentSubmit').textContent = agent ? 'Save changes' : 'Create agent';
-    fillKnowledgeOptions(agent ? (agent.knowledge || (agent.type === 'clinic' ? 'clinic' : 'profile')) : 'profile');
+    fillKnowledgeOptions(agent ? (agent.knowledge || 'profile') : 'profile');
 
     if (agent) {
       $('#fName').value = agent.name;
@@ -1662,13 +1643,6 @@
   function previewReply(agent, text) {
     const q = text.toLowerCase();
     const type = agent.type;
-    if (type === 'clinic') {
-      if (/(book|appoint)/.test(q)) return 'Sure — what is the patient\'s full name? I can hold a slot for you right away.';
-      if (/(time|hour|open|close)/.test(q)) return 'We are open Mon–Sat, 9:00 AM–1:00 PM and 5:00–8:30 PM. Sunday is 9:00 AM–12:00 PM for urgent care.';
-      if (/(fee|cost|price|charge|insurance)/.test(q)) return 'General consultation is Rs 500 and specialists are Rs 700–900. Cash, UPI, cards and cashless insurance are accepted.';
-      if (/(doctor|specialist)/.test(q)) return 'We have General Medicine, Pediatrics, Orthopedics, Dermatology, Cardiology and Dental. Which specialist do you need?';
-      return 'I can help with appointments, timings, doctors, fees or directions. Would you like me to book a slot?';
-    }
     if (type === 'recruiter') {
       if (/(ctc|salary|package|pay)/.test(q)) return 'Current CTC is 3.8 LPA, expected is 7–8 LPA and open to discussion. Notice period is 30 days.';
       if (/(skill|stack|tech)/.test(q)) return 'Python, Django, FastAPI, React, PostgreSQL, Redis, Docker, AWS, plus RAG and LLM integrations with OpenAI and Gemini.';
@@ -1771,7 +1745,7 @@
     const custom = state.agents.filter((a) => a.custom);
     const knowledgeOverrides = {};
     state.agents.forEach((a) => {
-      knowledgeOverrides[a.id] = a.knowledge || (a.type === 'clinic' ? 'clinic' : 'profile');
+      knowledgeOverrides[a.id] = a.knowledge || 'profile';
     });
     try {
       await api('/api/agent', {
@@ -1787,7 +1761,7 @@
             description: a.description,
             keywords: a.keywords,
             greeting: a.greeting,
-            knowledge: a.knowledge || (a.type === 'clinic' ? 'clinic' : 'profile'),
+            knowledge: a.knowledge || 'profile',
             quickReplies: a.quickReplies
           }))
         })
@@ -1861,7 +1835,8 @@
           description: String(a.description || ''),
           keywords: Array.isArray(a.keywords) ? a.keywords.map(String) : [],
           greeting: String(a.greeting || ''),
-          knowledge: typeof a.knowledge === 'string' && a.knowledge.trim() ? a.knowledge.trim() : (a.type === 'clinic' ? 'clinic' : 'profile'),
+          knowledge: typeof a.knowledge === 'string' && a.knowledge.trim() && a.knowledge.trim() !== 'clinic'
+            ? a.knowledge.trim() : 'profile',
           quickReplies: Array.isArray(a.quickReplies) ? a.quickReplies.slice(0, 5) : [],
           custom: Boolean(a.custom),
           x: Number.isFinite(a.x) ? a.x : 420,
@@ -1887,13 +1862,13 @@
   function resetWorkflow() {
     pendingDelete = null;
     $('#confirmTitle').textContent = 'Reset the workflow?';
-    $('#confirmText').textContent = 'Recruiter, Freelance and Clinic return to their default positions. Clinic becomes the live agent again.';
+    $('#confirmText').textContent = 'Recruiter and Freelance return to their default positions. Recruiter becomes the live agent again.';
     $('#confirmYes').textContent = 'Reset workflow';
     confirmCallback = () => {
       state = freshState();
       savedState = false;
       try { localStorage.removeItem(STORAGE_KEY); } catch (err) {}
-      addLog('Workflow reset · Clinic is live', '#a78bfa');
+      addLog('Workflow reset · Recruiter is live', '#3b82f6');
       closeModal('#confirmOverlay');
       renderAll();
       syncActive();
@@ -2133,8 +2108,7 @@
     const select = $('#fKnowledge');
     if (!select) return;
     const options = [
-      { value: 'profile', label: 'Profile (BM25)' },
-      { value: 'clinic', label: 'Clinic (BM25)' }
+      { value: 'profile', label: 'Profile (BM25)' }
     ];
     knowledgeDocs.forEach((doc) => {
       const label = doc.source && doc.source !== doc.kbName
@@ -2190,7 +2164,7 @@
     setDocStatus('', '');
     const agent = activeAgent();
     const current = agent && agent.knowledge ? agent.knowledge : '';
-    $('#docKbName').value = current && current !== 'profile' && current !== 'clinic' ? current : '';
+    $('#docKbName').value = current && current !== 'profile' ? current : '';
     renderKnowledgeDocs();
     openModal('#knowledgeOverlay');
     loadKnowledgeDocs();
@@ -2234,8 +2208,8 @@
     const file = $('#docFile').files && $('#docFile').files[0];
     const pasted = $('#docPaste').value.trim();
     if (!kbName) { docError('Give this knowledge base a name.'); return; }
-    if (/^(profile|clinic)$/i.test(kbName)) {
-      docError('Profile and clinic are reserved names — choose a new name like clinic-policy.');
+    if (/^profile$/i.test(kbName)) {
+      docError('Profile is a reserved name — choose a new name like services-policy.');
       return;
     }
     if (!file && !pasted) { docError('Upload a PDF/MD/TXT file or paste some text.'); return; }

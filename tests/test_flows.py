@@ -34,18 +34,20 @@ class AgentStateTests(unittest.TestCase):
         core.reset_state()
         core._SESSIONS.clear()
 
-    def test_default_agent_is_clinic(self):
-        self.assertEqual(core.active_agent()["id"], "clinic")
+    def test_default_agent_is_recruiter(self):
+        self.assertEqual(core.active_agent()["id"], "recruiter")
 
     def test_switching_agent(self):
-        self.assertTrue(core.set_active_agent("recruiter"))
-        self.assertEqual(core.active_agent()["id"], "recruiter")
+        self.assertTrue(core.set_active_agent("freelance"))
+        self.assertEqual(core.active_agent()["id"], "freelance")
         self.assertFalse(core.set_active_agent("does-not-exist"))
+        self.assertFalse(core.set_active_agent("clinic"))
 
     def test_all_agents_have_unique_ids(self):
         ids = [a["id"] for a in core.all_agents()]
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertIn("clinic", ids)
+        self.assertEqual(ids, ["recruiter", "freelance"])
+        self.assertNotIn("clinic", ids)
 
 
 class ConversationTests(unittest.TestCase):
@@ -55,42 +57,26 @@ class ConversationTests(unittest.TestCase):
 
     def test_greeting_returns_agent_and_buttons(self):
         result = reply("hi")
-        self.assertEqual(result["agent"]["id"], "clinic")
+        self.assertEqual(result["agent"]["id"], "recruiter")
         self.assertEqual(result["engine"], "flow")
         self.assertTrue(any(r["type"] == "buttons" for r in result["replies"]))
 
-    def test_clinic_booking_slot_filling(self):
-        started = reply(button="C_BOOK")
-        self.assertTrue(started["booking"])
-        self.assertIn("full name", started["replies"][0]["body"])
-
-        step = reply("Ravi Kumar")
-        self.assertIn("date and time", step["replies"][0]["body"])
-
-        step = reply("tomorrow 5:30 PM")
-        self.assertIn("mobile number", step["replies"][0]["body"])
-
-        done = reply("9876543210")
-        body = done["replies"][0]["body"]
-        self.assertIn("CL-", body)
-        self.assertIn("9876543210", body)
-        self.assertFalse(done["booking"])
-
-    def test_booking_can_be_cancelled(self):
-        reply(button="C_BOOK")
-        cancelled = reply("cancel")
-        self.assertFalse(cancelled["booking"])
-        self.assertIn("cancelled", cancelled["replies"][0]["body"].lower())
+    def test_clinic_agent_is_not_selectable(self):
+        result = reply("use clinic")
+        self.assertFalse(result["switched"])
+        self.assertEqual(result["agent"]["id"], "recruiter")
+        self.assertFalse(core.set_active_agent("clinic"))
+        self.assertEqual(core.active_agent()["id"], "recruiter")
 
     def test_natural_language_switch_last_agent_wins(self):
         core.set_active_agent("recruiter")
-        result = reply("stop recruiter and use clinic")
+        result = reply("stop recruiter and use freelance")
         self.assertTrue(result["switched"])
-        self.assertEqual(result["agent"]["id"], "clinic")
-        self.assertEqual(core.active_agent()["id"], "clinic")
+        self.assertEqual(result["agent"]["id"], "freelance")
+        self.assertEqual(core.active_agent()["id"], "freelance")
 
     def test_switch_to_same_agent_acknowledges(self):
-        result = reply("use clinic")
+        result = reply("use recruiter")
         self.assertFalse(result["switched"])
         self.assertIn("already", result["replies"][0]["body"].lower())
 
@@ -112,17 +98,17 @@ class ConversationTests(unittest.TestCase):
         self.assertIn("unsubscribed", result["replies"][0]["body"].lower())
 
     def test_other_domain_offers_switch(self):
-        core.set_active_agent("clinic")
-        result = reply("I am hiring a python developer, here is the job description and vacancy")
+        core.set_active_agent("recruiter")
+        result = reply("I need a website, WhatsApp chatbot and automation for my business")
         button_ids = [
             b["id"]
             for r in result["replies"] if r["type"] == "buttons"
             for b in r.get("buttons", [])
         ]
-        self.assertIn("SWITCH_TO_recruiter", button_ids)
+        self.assertIn("SWITCH_TO_freelance", button_ids)
 
     def test_switch_button_payload(self):
-        core.set_active_agent("clinic")
+        core.set_active_agent("recruiter")
         result = reply(button="SWITCH_TO_freelance")
         self.assertEqual(result["agent"]["id"], "freelance")
         self.assertTrue(result["switched"])
@@ -156,7 +142,8 @@ class HttpTests(unittest.TestCase):
     def test_agent_endpoint(self):
         status, _, data = self.call("GET", "/api/agent")
         self.assertEqual(status, 200)
-        self.assertEqual(data["active"], "clinic")
+        self.assertEqual(data["active"], "recruiter")
+        self.assertEqual([a["id"] for a in data["agents"]], ["recruiter", "freelance"])
 
     def test_agent_post_switch(self):
         status, _, data = self.call("POST", "/api/agent", {"active": "freelance"})
@@ -171,14 +158,16 @@ class HttpTests(unittest.TestCase):
     def test_chat_endpoint(self):
         status, _, data = self.call("POST", "/api/chat", {"from": "web-test", "text": "hello"})
         self.assertEqual(status, 200)
-        self.assertEqual(data["agent"]["id"], "clinic")
+        self.assertEqual(data["agent"]["id"], "recruiter")
         self.assertTrue(data["replies"])
 
     def test_health_endpoint(self):
         status, _, data = self.call("GET", "/api")
         self.assertEqual(status, 200)
         self.assertTrue(data["ok"])
-        self.assertIn("clinic", data["agents"])
+        self.assertIn("recruiter", data["agents"])
+        self.assertIn("freelance", data["agents"])
+        self.assertNotIn("clinic", data["agents"])
 
     def test_webhook_parse(self):
         payload = {
@@ -193,6 +182,55 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(sender, "919999999999")
         self.assertEqual(text, "hi")
         self.assertIsNone(button)
+
+    def test_parse_incoming_ignores_group_messages(self):
+        group = "120363000000000000@g.us"
+        cases = [
+            {"event": "message.received", "from": group, "message": "hello", "message_id": "msg.group.flat"},
+            {
+                "event": "message.received",
+                "data": {
+                    "message": {"id": "m1", "type": "text", "text": "hello"},
+                    "contact": {"id": "15551234567"},
+                    "group_id": group,
+                },
+            },
+            {
+                "entry": [
+                    {
+                        "changes": [
+                            {
+                                "value": {
+                                    "messages": [
+                                        {
+                                            "from": group,
+                                            "id": "wamid.group",
+                                            "type": "text",
+                                            "text": {"body": "hello"},
+                                        }
+                                    ]
+                                }
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "event": "message.received",
+                "from": "15551234567",
+                "is_group": True,
+                "group_id": group,
+                "message": "hello",
+                "message_id": "msg.group.flag",
+            },
+        ]
+        for payload in cases:
+            with self.subTest(payload=payload):
+                sender, msg_id, text, button = core.parse_incoming(payload)
+                self.assertIsNone(sender)
+                self.assertIsNone(msg_id)
+                self.assertEqual(text, "")
+                self.assertIsNone(button)
 
     def _cleanup_events(self, scope):
         core._WAGATE_EVENTS_MEMORY.pop(scope, None)
@@ -258,6 +296,167 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(event["sender"], "919888777666")
         self.assertEqual(event["text"], "hi")
         self.assertTrue(event["replyPreview"])
+
+    def test_webhook_duplicate_message_is_not_processed_twice(self):
+        uid = "uidtestevt905"
+        self.addCleanup(self._cleanup_events, uid)
+        payload = {
+            "event": "message.received",
+            "from": "919777666555",
+            "message": "hi",
+            "message_id": "msg.dup.test.1",
+        }
+        delivered = []
+
+        def fake_deliver(*args, **kwargs):
+            delivered.append(args)
+            return {
+                "ok": True, "sent": 1, "total": 1,
+                "messageIds": ["msg.out.dup.1"], "errors": [], "error": "",
+                "deviceId": "dev-1",
+            }
+
+        with mock.patch.object(core, "activate_user_config", lambda *a, **k: None), \
+                mock.patch.object(core, "deliver", fake_deliver):
+            first = self.call("POST", f"/{uid}/webhook", payload)
+            second = self.call("POST", f"/{uid}/webhook", payload)
+        self.assertEqual(first[0], 200)
+        self.assertTrue(first[2]["ok"])
+        self.assertEqual(second[0], 200)
+        self.assertTrue(second[2].get("duplicate"))
+        self.assertEqual(len(delivered), 1)
+
+    def test_webhook_retry_with_new_event_id_uses_nested_message_id(self):
+        uid = "uidtestevt907"
+        self.addCleanup(self._cleanup_events, uid)
+        base = {
+            "type": "message.received",
+            "data": {
+                "channel": "whatsapp",
+                "message": {"id": 48213, "wamid": "wamid.retry.same", "type": "text", "text": "hello retry"},
+                "contact": {"id": "15551234567"},
+            },
+        }
+        delivered = []
+
+        def fake_deliver(*args, **kwargs):
+            delivered.append(args)
+            return {
+                "ok": True, "sent": 1, "total": 1,
+                "messageIds": ["msg.out.retry.1"], "errors": [], "error": "",
+                "deviceId": "dev-1",
+            }
+
+        with mock.patch.object(core, "activate_user_config", lambda *a, **k: None), \
+                mock.patch.object(core, "deliver", fake_deliver):
+            first = self.call("POST", f"/{uid}/webhook", {**base, "id": "evt_retry_a"})
+            second = self.call("POST", f"/{uid}/webhook", {**base, "id": "evt_retry_b"})
+        self.assertTrue(first[2]["ok"])
+        self.assertTrue(second[2].get("duplicate"))
+        self.assertEqual(len(delivered), 1)
+
+    def test_webhook_content_fallback_dedupes_without_message_id(self):
+        uid = "uidtestevt906"
+        self.addCleanup(self._cleanup_events, uid)
+        payload = {
+            "event": "message.received",
+            "from": "919777666444",
+            "message": "duplicate content fallback test",
+        }
+        delivered = []
+
+        def fake_deliver(*args, **kwargs):
+            delivered.append(args)
+            return {
+                "ok": True, "sent": 1, "total": 1,
+                "messageIds": ["msg.out.dup.2"], "errors": [], "error": "",
+                "deviceId": "dev-1",
+            }
+
+        with mock.patch.object(core, "activate_user_config", lambda *a, **k: None), \
+                mock.patch.object(core, "deliver", fake_deliver):
+            first = self.call("POST", f"/{uid}/webhook", payload)
+            second = self.call("POST", f"/{uid}/webhook", payload)
+        self.assertTrue(first[2]["ok"])
+        self.assertTrue(second[2].get("duplicate"))
+        self.assertEqual(len(delivered), 1)
+
+    def test_webhook_paused_does_not_generate_or_send(self):
+        uid = "uidtestpause801"
+        users = self._fake_user(uid)
+        self.addCleanup(self._cleanup_events, uid)
+        self.addCleanup(core.CONFIG_OVERRIDE.pop, "whatsappEnabled", None)
+        users[uid]["config"]["whatsappEnabled"] = False
+        delivered = []
+
+        def fake_deliver(*args, **kwargs):
+            delivered.append(args)
+            return {"ok": True, "sent": 1, "total": 1, "messageIds": ["msg.out.pause"], "errors": [], "error": "", "deviceId": "dev-1"}
+
+        payload = {"event": "message.received", "from": "919666555444", "message": "hello", "message_id": "msg.pause.1"}
+        with mock.patch.object(core, "_load_users", return_value=users), \
+                mock.patch.object(core, "_save_config", lambda *a, **k: None), \
+                mock.patch.object(core, "deliver", fake_deliver):
+            status, _, data = self.call("POST", f"/{uid}/webhook", payload)
+        self.assertEqual(status, 200)
+        self.assertTrue(data.get("ignored"))
+        self.assertTrue(data.get("disabled"))
+        self.assertEqual(delivered, [])
+        event = core._list_wagate_events(uid)[0]
+        self.assertEqual(event["status"], "paused")
+        self.assertIn("switched off", event["reason"].lower())
+
+        with mock.patch.object(core, "_load_users", return_value=users), \
+                mock.patch.object(core, "_save_users", lambda users: None), \
+                mock.patch.object(core, "_save_config", lambda *a, **k: None):
+            status, _, data = self.call(
+                "POST", "/api/auth/wagate",
+                {"uid": uid, "token": "tok-test", "whatsappEnabled": True},
+                headers={"X-User-Id": uid, "X-Session-Token": "tok-test"},
+            )
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["session"]["config"]["whatsappEnabled"])
+        self.assertTrue(users[uid]["config"]["whatsappEnabled"])
+
+        with mock.patch.object(core, "_load_users", return_value=users), \
+                mock.patch.object(core, "_save_config", lambda *a, **k: None), \
+                mock.patch.object(core, "deliver", fake_deliver):
+            status, _, data = self.call("POST", f"/{uid}/webhook", {**payload, "message_id": "msg.pause.2"})
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertEqual(len(delivered), 1)
+        self.assertEqual(delivered[0][0], "919666555444")
+
+    def test_group_message_is_not_replied_or_delivered(self):
+        uid = "uidtestgroup901"
+        users = self._fake_user(uid)
+        self.addCleanup(self._cleanup_events, uid)
+        delivered = []
+
+        def fake_deliver(*args, **kwargs):
+            delivered.append(args)
+            return {"ok": True, "sent": 1, "total": 1, "messageIds": ["msg.out.group"], "errors": [], "error": "", "deviceId": "dev-1"}
+
+        payload = {
+            "event": "message.received",
+            "from": "120363000000000000@g.us",
+            "message": "hello group",
+            "message_id": "msg.group.route.1",
+        }
+        with mock.patch.object(core, "_load_users", return_value=users), \
+                mock.patch.object(core, "_save_config", lambda *a, **k: None), \
+                mock.patch.object(core, "build_reply", side_effect=AssertionError("group reply generated")), \
+                mock.patch.object(core, "deliver", fake_deliver):
+            status, _, data = self.call("POST", f"/{uid}/webhook", payload)
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["ignored"])
+        self.assertEqual(data["reason"], "group_message")
+        self.assertEqual(delivered, [])
+        event = core._list_wagate_events(uid)[0]
+        self.assertEqual(event["status"], "ignored")
+        self.assertEqual(event["reason"], "Group messages are not answered")
 
     def test_wagate_endpoint_requires_auth(self):
         status, _, data = self.call("GET", "/api/wagate")
@@ -542,40 +741,42 @@ class HttpTests(unittest.TestCase):
             "https://wagate.test/v1/devices/dev_14211/messages",
         )
 
-    def test_wagate_post_falls_back_to_send_group_for_lid(self):
+    def test_wagate_post_does_not_use_send_group_for_lid(self):
         invalid = FakeResponse(400, {
             "error": "invalid_number: invalid_number_for_country_91",
         })
         bad_chars = FakeResponse(400, {
             "error": "invalid_number: invalid_characters",
         })
-        queued = FakeResponse(202, {"id": "lid-group-1", "status": "queued"})
         with mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \
                 mock.patch.object(core, "WA_API_URL", "https://wagate.test/v1"), \
                 mock.patch.object(
                     core.requests, "post",
-                    side_effect=[invalid, bad_chars, queued],
+                    side_effect=[invalid, bad_chars],
                 ) as post:
             result = core._wagate_post(
                 {"to": "249988789616731", "text": "Hi there"},
                 device_id="dev_14211",
                 allow_lid_fallback=True,
             )
-        self.assertTrue(result["ok"])
-        self.assertTrue(result["sent"])
-        self.assertTrue(result["lidFallback"])
-        self.assertEqual(result["via"], "send-group")
-        self.assertEqual(result["routedAs"], "249988789616731@lid")
-        self.assertEqual(result["messageId"], "lid-group-1")
-        self.assertEqual(post.call_count, 3)
-        self.assertEqual(
-            post.call_args_list[2].args[0],
-            "https://wagate.test/v1/devices/dev_14211/send-group",
-        )
-        self.assertEqual(
-            post.call_args_list[2].kwargs["json"],
-            {"group_jid": "249988789616731@lid", "message": "Hi there"},
-        )
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["sent"])
+        self.assertEqual(post.call_count, 2)
+        self.assertTrue(all("/send-group" not in call.args[0] for call in post.call_args_list))
+        self.assertIn("invalid_characters", result["error"])
+
+    def test_wagate_post_rejects_group_recipient(self):
+        with mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \
+                mock.patch.object(core, "WA_API_URL", "https://wagate.test/v1"), \
+                mock.patch.object(core.requests, "post") as post:
+            result = core._wagate_post(
+                {"to": "120363000000000000@g.us", "text": "hi"},
+                device_id="dev_14211",
+            )
+        self.assertFalse(result["ok"])
+        self.assertFalse(result["sent"])
+        self.assertEqual(result["stage"], "group")
+        post.assert_not_called()
 
     def test_wagate_post_does_not_lid_retry_without_flag(self):
         invalid = FakeResponse(400, {"error": "invalid_number: bad number"})
@@ -668,29 +869,10 @@ class RetrievalTests(unittest.TestCase):
         core.reset_state()
         core._SESSIONS.clear()
 
-    def test_clinic_timing_question_hits_hours_section(self):
-        agent = core.get_agent("clinic")
-        body = reply("what are the clinic timings on sunday")["replies"][0]["body"]
-        self.assertIn("Sunday", body)
-        self.assertIn("9:00 AM", body)
-
-    def test_clinic_appointment_question_hits_appointments_section(self):
-        body = reply("can i book an appointment for my child")["replies"][0]["body"]
-        self.assertIn("Appointments", body)
-        self.assertIn("reference", body.lower())
-
-    def test_clinic_fee_question_hits_fee_section(self):
-        body = reply("how much is the consultation fee")["replies"][0]["body"]
-        self.assertIn("Rs 500", body)
-
-    def test_child_question_mentions_pediatrics(self):
-        body = reply("do you have a pediatrician")["replies"][0]["body"]
-        self.assertIn("Pediatrics", body)
-
-    def test_unknown_clinic_question_hands_off(self):
+    def test_unknown_question_hands_off(self):
         result = reply("who won the match yesterday")
         self.assertEqual(result["engine"], "handoff")
-        self.assertIn(core.PHONE, result["replies"][0]["body"])
+        self.assertIn(core.EMAIL, result["replies"][0]["body"])
 
     def test_recruiter_compensation_retrieval(self):
         core.set_active_agent("recruiter")
@@ -702,6 +884,18 @@ class RetrievalTests(unittest.TestCase):
         core.set_active_agent("freelance")
         body = reply("do you build whatsapp chatbots")["replies"][0]["body"]
         self.assertIn("Freelance services", body)
+
+    def test_outgoing_echo_is_ignored(self):
+        payload = {
+            "event": "message.received",
+            "from": "919999999999",
+            "fromMe": True,
+            "message": "Hi",
+            "message_id": "echo.1",
+        }
+        sender, msg_id, text, button = core.parse_incoming(payload)
+        self.assertIsNone(sender)
+        self.assertEqual(text, "")
 
 
 if __name__ == "__main__":

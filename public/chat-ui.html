@@ -455,9 +455,9 @@
   <section class="phone" aria-label="WhatsApp chat demo">
     <!-- header -->
     <div class="chat-head">
-      <div class="avatar" id="agentAvatar">🏥</div>
+      <div class="avatar" id="agentAvatar">💼</div>
       <div class="head-meta">
-        <h1 id="agentName">Clinic Agent</h1>
+        <h1 id="agentName">Recruiter Agent</h1>
         <p><span class="dot pulse" style="color:var(--accent)"></span><span id="agentStatus">online · WhatsApp assistant</span></p>
       </div>
       <div class="head-actions">
@@ -568,13 +568,11 @@
   const STORAGE_KEY = 'wa-chat-demo/v1';
   const FALLBACK_AGENTS = [
     { id: 'recruiter', name: 'Recruiter Agent', icon: '💼', accent: '#3b82f6', description: 'Hiring conversations, skills, CTC and interviews.' },
-    { id: 'freelance', name: 'Freelance Agent', icon: '🧑‍💻', accent: '#10b981', description: 'Client projects, automation and quotes.' },
-    { id: 'clinic', name: 'Clinic Agent', icon: '🏥', accent: '#a78bfa', description: 'Appointments, timings, doctors and fees.' }
+    { id: 'freelance', name: 'Freelance Agent', icon: '🧑‍💻', accent: '#10b981', description: 'Client projects, automation and quotes.' }
   ];
   const GREETINGS = {
     recruiter: "Hi! You're talking to Dhamotharan's hiring assistant. He is an AI & Backend Engineer with 2.5+ years of experience and 15+ projects delivered. What would you like to know?",
-    freelance: "Hey! This is Dhamotharan's project assistant. He builds websites, automation and WhatsApp/AI chatbots. Tell me what you want to build.",
-    clinic: 'Welcome to Bharath Clinic 🏥 I can book an appointment, share doctor timings, fees and directions. How can I help you today?'
+    freelance: "Hey! This is Dhamotharan's project assistant. He builds websites, automation and WhatsApp/AI chatbots. Tell me what you want to build."
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -587,10 +585,9 @@
 
   let cfg = { apiBase: defaultApiBase(), from: 'web-' + Math.random().toString(36).slice(2, 8) };
   let agents = FALLBACK_AGENTS.slice();
-  let activeId = 'clinic';
+  let activeId = 'recruiter';
   let online = false;
   let busy = false;
-  let demoBooking = null;
   let chipLabels = {};
 
   /* ------------------------------------------------------------------ */
@@ -807,36 +804,6 @@
     const agent = agentById(activeId);
     const q = (text || '').toLowerCase();
     const replies = [];
-    if (agent.id === 'clinic') {
-      if (demoBooking) {
-        if (demoBooking.step === 'name') {
-          demoBooking.name = text;
-          demoBooking.step = 'slot';
-          replies.push({ type: 'text', body: 'Thanks, ' + demoBooking.name + '. What date and time would you prefer?' });
-        } else if (demoBooking.step === 'slot') {
-          demoBooking.slot = text;
-          demoBooking.step = 'phone';
-          replies.push({ type: 'text', body: 'Got it. What is the best 10-digit mobile number for the confirmation?' });
-        } else {
-          demoBooking = null;
-          replies.push({ type: 'text', body: 'Demo booking noted for ' + text + '. Connect the API to create a real reference number.' });
-          replies.push({ type: 'buttons', body: '', buttons: [{ id: 'C_TIMINGS', title: 'Timings' }, { id: 'C_LOCATION', title: 'Location' }] });
-        }
-        return { replies };
-      }
-      if (/(book|appoint)/.test(q)) {
-        demoBooking = { step: 'name' };
-        replies.push({ type: 'text', body: 'Sure, let\'s book it. What is the patient\'s full name?' });
-      } else if (/(time|hour|open)/.test(q)) {
-        replies.push({ type: 'text', body: 'Mon–Sat: 9:00 AM–1:00 PM and 5:00–8:30 PM. Sunday: 9:00 AM–12:00 PM for urgent care. Emergency care is 24/7.' });
-      } else if (/(fee|cost|insurance|price)/.test(q)) {
-        replies.push({ type: 'text', body: 'General consultation is Rs 500, specialists are Rs 700–900, follow-up is Rs 250. Cash, UPI, cards and cashless insurance are accepted.' });
-      } else {
-        replies.push({ type: 'text', body: GREETINGS.clinic });
-        replies.push({ type: 'buttons', body: '', buttons: [{ id: 'C_BOOK', title: 'Book appointment' }, { id: 'C_TIMINGS', title: 'Timings' }, { id: 'C_FEES', title: 'Fees' }] });
-      }
-      return { replies, system: 'Backend offline — these are local demo replies.' };
-    }
     if (agent.id === 'recruiter') {
       const answer = /(ctc|salary|pay)/.test(q)
         ? 'Current CTC is 3.8 LPA, expected is 7–8 LPA and open to discussion. Notice period is 30 days.'
@@ -875,7 +842,6 @@
 
   async function resetConversation(announce = true, notice = '') {
     messagesEl.innerHTML = '';
-    demoBooking = null;
     chipLabels = {};
     const day = document.createElement('div');
     day.className = 'day';
@@ -901,10 +867,10 @@
       setTyping(false);
       setOnline(false);
       addSystem('Backend offline — showing local demo replies');
-      addBubble('bot', GREETINGS[activeId] || GREETINGS.clinic);
+      addBubble('bot', GREETINGS[activeId] || GREETINGS.recruiter);
       addChips([
-        { id: activeId === 'clinic' ? 'C_BOOK' : activeId === 'recruiter' ? 'R_SKILLS' : 'F_SERVICES',
-          title: activeId === 'clinic' ? 'Book appointment' : activeId === 'recruiter' ? 'Skills' : 'Services' }
+        { id: activeId === 'recruiter' ? 'R_SKILLS' : 'F_SERVICES',
+          title: activeId === 'recruiter' ? 'Skills' : 'Services' }
       ]);
     }
   }
