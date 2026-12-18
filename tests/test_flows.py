@@ -87,11 +87,35 @@ class ConversationTests(unittest.TestCase):
         if result["engine"] == "kb":
             self.assertIn("7 to 8 LPA", result["replies"][0]["body"])
 
-    def test_freelance_services_button(self):
+    def test_freelance_services_button_uses_kb_fallback(self):
         core.set_active_agent("freelance")
-        result = reply(button="F_SERVICES")
+        with mock.patch.object(core, "_groq_answer", return_value=None):
+            result = reply(button="F_SERVICES")
         self.assertEqual(result["agent"]["id"], "freelance")
-        self.assertIn("Websites", result["replies"][0]["body"])
+        self.assertEqual(result["engine"], "kb")
+        self.assertIn("website", result["replies"][0]["body"].lower())
+
+    def test_quick_reply_label_uses_ai_not_canned_reply(self):
+        core.set_active_agent("freelance")
+        with mock.patch.object(
+            core, "_groq_answer", return_value="Sure — here's how I can help."
+        ) as groq:
+            result = reply("Services")
+        self.assertEqual(result["engine"], "ai")
+        self.assertEqual(result["replies"][0]["body"], "Sure — here's how I can help.")
+        groq.assert_called_once()
+        self.assertEqual(groq.call_args.args[1], "Services")
+
+    def test_greeting_after_history_uses_ai(self):
+        core.set_active_agent("recruiter")
+        with mock.patch.object(
+            core, "_groq_answer", return_value="Hello again! What would you like to discuss?"
+        ):
+            first = reply("tell me about your experience")
+            second = reply("hi")
+        self.assertEqual(first["engine"], "ai")
+        self.assertEqual(second["engine"], "ai")
+        self.assertEqual(second["replies"][0]["body"], "Hello again! What would you like to discuss?")
 
     def test_opt_out(self):
         result = reply("stop")
@@ -914,6 +938,36 @@ class RetrievalTests(unittest.TestCase):
         core.set_active_agent("freelance")
         body = reply("do you build whatsapp chatbots")["replies"][0]["body"]
         self.assertIn("Freelance services", body)
+
+    def test_kb_answer_is_conversational(self):
+        core.set_active_agent("recruiter")
+        body = core._kb_answer(core.get_agent("recruiter"), "what is your expected CTC")
+        self.assertIsNotNone(body)
+        self.assertIn("7 to 8 LPA", body)
+        self.assertNotIn("Here's what I can share", body)
+
+    def test_groq_answer_uses_conversation_style_and_history(self):
+        history = [
+            {"role": "user", "content": "hi"},
+            {"role": "assistant", "content": "Hello! How can I help?"},
+        ]
+        response = mock.Mock()
+        response.json.return_value = {"choices": [{"message": {"content": "Happy to help."}}]}
+        with mock.patch.object(core.requests, "post", return_value=response) as post, \
+                mock.patch.object(core, "GROQ_API_KEY", "test-key"), \
+                mock.patch.object(core, "GROQ_MODEL", "test-model"):
+            answer = core._groq_answer(core.get_agent("recruiter"), "what can you do?", history)
+        self.assertEqual(answer, "Happy to help.")
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["temperature"], 0.45)
+        self.assertEqual(payload["max_tokens"], 450)
+        system = payload["messages"][0]["content"]
+        self.assertIn("Conversation style", system)
+        self.assertIn("CONTEXT:", system)
+        self.assertTrue(
+            any(message.get("role") == "user" and message.get("content") == "hi"
+                for message in payload["messages"])
+        )
 
     def test_outgoing_echo_is_ignored(self):
         payload = {

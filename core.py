@@ -10,8 +10,8 @@ Design notes
 ------------
 * Pure standard library + ``requests`` so it runs unchanged on the Vercel
   Python runtime, locally via ``dev_server.py``, or inside any WSGI-ish host.
-* Retrieval is a small keyword/BM25-lite index over two knowledge bases:
-  the personal profile and the (sample) clinic knowledge base.
+* Retrieval is a keyword/BM25-lite index over the profile knowledge base and
+  optional uploaded documents; ChromaDB vector retrieval is used when enabled.
 * If ``GROQ_API_KEY`` is absent the bot still answers from the knowledge base,
   so the demo never dead-ends.
 * ``UPSTASH_REDIS_REST_URL`` / ``_TOKEN`` are optional. When present the
@@ -1982,13 +1982,13 @@ def _handoff(agent: Dict[str, Any], reason: str = "") -> List[Dict[str, Any]]:
         )
     elif agent["id"] == "freelance":
         body = (
-            "That needs a quick human check. Share the requirement and deadline, and Dhamotharan "
-            f"will reply with a scope directly — email {EMAIL}."
+            "I don't have that detail handy. Tell me what you want built, any deadline and your "
+            f"budget range, and I'll come back with a scope — email {EMAIL}."
         )
     else:
         body = (
-            "That's worth answering directly. Share the JD or the detail you need and Dhamotharan "
-            f"will reply personally very soon — email {EMAIL}."
+            "I don't have that detail handy. Share the role/JD, company and location, and "
+            f"Dhamotharan can follow up directly — email {EMAIL} or WhatsApp {PHONE}."
         )
     if reason:
         body = reason + " " + body
@@ -2102,12 +2102,34 @@ def _kb_answer(agent: Dict[str, Any], question: str) -> Optional[str]:
     if len(snippet) > 420:
         cut = snippet[:420]
         snippet = cut[: cut.rfind(".") + 1] if "." in cut else cut
-    lead = "Here's what I can share"
+    lead = "Good question —"
     if is_doc:
-        lead = "Here's what I found in the knowledge document"
+        lead = "I found this in the document:"
     elif agent["id"] == "clinic":
-        lead = "Here's what I have from the clinic information"
-    return f"{lead}:\n\n{snippet}\n\nWant me to help with anything specific?"
+        lead = "From the clinic information:"
+    return f"{lead} {snippet}\n\nWant me to help with anything else?"
+
+
+_CONVERSATION_STYLE = """Conversation style: talk like a real, helpful person messaging on WhatsApp. Be warm, direct and natural, using contractions and varied sentence length. Avoid keyword lists, resume-speak and phrases like "as an AI". Use at most three short bullets only when the user asks for a list. Ask at most one clarifying question when useful, and use recent messages to understand short follow-ups. Keep the reply to two to four sentences unless the user asks for more detail. Do not mention retrieval, knowledge bases or being an AI assistant."""
+
+
+def _retrieval_query(question: str, history: List[Dict[str, str]]) -> str:
+    recent = [
+        str(message.get("content") or "")
+        for message in history[-4:]
+        if message.get("role") == "user"
+    ]
+    if not recent:
+        return question
+    words = set(re.findall(r"[a-z']+", question.lower()))
+    follow_up = (
+        len(question.split()) <= 10
+        or bool(words & {"it", "that", "this", "they", "their"})
+        or "what about" in question.lower()
+    )
+    if not follow_up:
+        return question
+    return " ".join((recent[-2:] + [question])[-3:])[:600]
 
 
 def _groq_answer(agent: Dict[str, Any], question: str, history: List[Dict[str, str]]) -> Optional[str]:
@@ -2115,18 +2137,25 @@ def _groq_answer(agent: Dict[str, Any], question: str, history: List[Dict[str, s
         return None
     kb, is_doc = _agent_knowledge_kb(agent)
     threshold = 0.35 if is_doc else 1.0
+    retrieval_question = _retrieval_query(question, history)
     context = "\n\n".join(
-        chunk for score, chunk in kb.rank(question, k=3) if score >= threshold
+        chunk for score, chunk in kb.rank(retrieval_question, k=4) if score >= threshold
     ) or "(no matching context)"
-    system = agent.get("prompt", "") + "\n\nCONTEXT:\n" + context
+    system = (
+        agent.get("prompt", "")
+        + "\n\n"
+        + _CONVERSATION_STYLE
+        + "\n\nCONTEXT:\n"
+        + context
+    )
     messages = [{"role": "system", "content": system}]
-    messages += history[-6:]
+    messages += history[-8:]
     messages.append({"role": "user", "content": question})
     try:
         r = requests.post(
             GROQ_URL,
             headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
-            json={"model": GROQ_MODEL, "temperature": 0.3, "max_tokens": 320, "messages": messages},
+            json={"model": GROQ_MODEL, "temperature": 0.45, "max_tokens": 450, "messages": messages},
             timeout=25,
         )
         r.raise_for_status()
@@ -2137,10 +2166,11 @@ def _groq_answer(agent: Dict[str, Any], question: str, history: List[Dict[str, s
 
 
 def ai_answer(agent: Dict[str, Any], question: str, sess: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], str]:
-    answer = _groq_answer(agent, question, sess.get("history", []))
+    history = sess.get("history", [])
+    answer = _groq_answer(agent, question, history)
     engine = "ai"
     if not answer:
-        answer = _kb_answer(agent, question)
+        answer = _kb_answer(agent, _retrieval_query(question, history))
         engine = "kb"
     if not answer or "HANDOFF" in answer.upper():
         return _handoff(agent), "handoff"
@@ -2265,37 +2295,30 @@ def build_reply(user: str, text: str = "", button_id: Optional[str] = None) -> D
                 agent = get_agent(target)
                 return _result(agent, [text_msg(f"Switched ✅ {agent['name']} is now live.")] + _greeting_pack(agent),
                                engine="switch", switched=True, session=sess)
+        quick_by_id = {q["id"]: q for q in agent.get("quick_replies", [])}
+        quick = quick_by_id.get(bid)
+        if quick:
+            spec = agent.get("buttons", {}).get(bid)
+            if spec and spec.get("booking"):
+                return _result(agent, _start_booking(sess, agent), session=sess)
+            replies, engine = ai_answer(agent, quick["title"], sess)
+            return _result(agent, replies, engine=engine, session=sess)
         spec = agent.get("buttons", {}).get(bid)
         if spec:
-            if spec.get("booking"):
-                return _result(agent, _start_booking(sess, agent), session=sess)
             replies = [text_msg(spec.get("text", ""))]
             nxt = spec.get("next")
             if nxt:
                 replies.append(button_msg(agent, "Anything else?", nxt))
             return _result(agent, replies, session=sess)
-        # Custom agents have no scripted buttons — answer the chip label instead.
-        quick_titles = {q["id"]: q["title"] for q in agent.get("quick_replies", [])}
-        if bid in quick_titles:
-            replies, engine = ai_answer(agent, quick_titles[bid], sess)
-            return _result(agent, replies, engine=engine, session=sess)
 
     # 6) Greetings / empty message
-    if not text or low in GREETINGS:
+    if not text:
         return _result(agent, _greeting_pack(agent), session=sess)
-
-    # 7) Quick-reply label match ("book appointment", "timings", ...)
-    for q in agent.get("quick_replies", []):
-        title = q["title"].lower()
-        if low == title or low == q["id"].lower() or (len(low) > 3 and low in title):
-            spec = agent.get("buttons", {}).get(q["id"])
-            if spec:
-                if spec.get("booking"):
-                    return _result(agent, _start_booking(sess, agent), session=sess)
-                replies = [text_msg(spec.get("text", ""))]
-                if spec.get("next"):
-                    replies.append(button_msg(agent, "Anything else?", spec["next"]))
-                return _result(agent, replies, session=sess)
+    if low in GREETINGS:
+        if sess.get("history"):
+            replies, engine = ai_answer(agent, text, sess)
+            return _result(agent, replies, engine=engine, session=sess)
+        return _result(agent, _greeting_pack(agent), session=sess)
 
     # 8) Someone asks about another agent's domain while one is live
     other_id, other_score = detect_domain(text)
