@@ -55,11 +55,11 @@ class ConversationTests(unittest.TestCase):
         core.reset_state()
         core._SESSIONS.clear()
 
-    def test_greeting_returns_agent_and_buttons(self):
+    def test_greeting_is_text_only(self):
         result = reply("hi")
         self.assertEqual(result["agent"]["id"], "recruiter")
         self.assertEqual(result["engine"], "flow")
-        self.assertTrue(any(r["type"] == "buttons" for r in result["replies"]))
+        self.assertEqual([r["type"] for r in result["replies"]], ["text"])
 
     def test_clinic_agent_is_not_selectable(self):
         result = reply("use clinic")
@@ -103,6 +103,7 @@ class ConversationTests(unittest.TestCase):
             result = reply("Services")
         self.assertEqual(result["engine"], "ai")
         self.assertEqual(result["replies"][0]["body"], "Sure — here's how I can help.")
+        self.assertEqual([r["type"] for r in result["replies"]], ["text"])
         groq.assert_called_once()
         self.assertEqual(groq.call_args.args[1], "Services")
 
@@ -121,15 +122,20 @@ class ConversationTests(unittest.TestCase):
         result = reply("stop")
         self.assertIn("unsubscribed", result["replies"][0]["body"].lower())
 
-    def test_other_domain_offers_switch(self):
+    def test_other_domain_offers_switch_in_text(self):
         core.set_active_agent("recruiter")
         result = reply("I need a website, WhatsApp chatbot and automation for my business")
-        button_ids = [
-            b["id"]
-            for r in result["replies"] if r["type"] == "buttons"
-            for b in r.get("buttons", [])
-        ]
-        self.assertIn("SWITCH_TO_freelance", button_ids)
+        self.assertEqual([r["type"] for r in result["replies"]], ["text"])
+        body = result["replies"][0]["body"].lower()
+        self.assertIn("switch", body)
+        self.assertIn("use freelance", body)
+
+    def test_ai_reply_is_text_only(self):
+        core.set_active_agent("recruiter")
+        with mock.patch.object(core, "_groq_answer", return_value="Sure — tell me more."):
+            result = reply("what can you do?")
+        self.assertEqual(result["engine"], "ai")
+        self.assertEqual([r["type"] for r in result["replies"]], ["text"])
 
     def test_switch_button_payload(self):
         core.set_active_agent("recruiter")

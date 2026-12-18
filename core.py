@@ -1950,13 +1950,6 @@ def text_msg(body: str) -> Dict[str, Any]:
     return {"type": "text", "body": body}
 
 
-def button_msg(agent: Dict[str, Any], body: str, ids: Optional[List[str]] = None) -> Dict[str, Any]:
-    quick = {q["id"]: q["title"] for q in agent.get("quick_replies", [])}
-    chosen = ids or [q["id"] for q in agent.get("quick_replies", [])[:3]]
-    buttons = [{"id": bid, "title": quick.get(bid, bid)} for bid in chosen if bid in quick]
-    return {"type": "buttons", "body": body, "buttons": buttons}
-
-
 def _result(agent: Dict[str, Any], replies: List[Dict[str, Any]], engine: str = "flow",
             switched: bool = False, session: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     return {
@@ -1971,7 +1964,7 @@ def _result(agent: Dict[str, Any], replies: List[Dict[str, Any]], engine: str = 
 
 
 def _greeting_pack(agent: Dict[str, Any], engine: str = "flow") -> List[Dict[str, Any]]:
-    return [text_msg(agent["greeting"]), button_msg(agent, "Pick an option or just type your question.")]
+    return [text_msg(agent["greeting"])]
 
 
 def _handoff(agent: Dict[str, Any], reason: str = "") -> List[Dict[str, Any]]:
@@ -2018,8 +2011,7 @@ def _booking_reply(sess: Dict[str, Any], text: str, agent: Dict[str, Any]) -> Li
 
     if low in ("cancel", "stop", "reset", "start over"):
         sess["booking"] = None
-        return [text_msg("No problem — the appointment request is cancelled. Anything else I can help with?"),
-                button_msg(agent, "Choose an option", ["C_BOOK", "C_TIMINGS"])]
+        return [text_msg("No problem — the appointment request is cancelled. Anything else I can help with?")]
 
     if step == "name":
         if len(text.strip()) < 2:
@@ -2055,7 +2047,7 @@ def _booking_reply(sess: Dict[str, Any], text: str, agent: Dict[str, Any]) -> Li
             f"Reference: {ref}\n\n"
             "Our front desk will confirm the slot on WhatsApp shortly. Please arrive 10 minutes early "
             "with any previous prescriptions or reports. Reply CANCEL at least 2 hours before the slot to release it."
-        ), button_msg(agent, "Anything else?", ["C_TIMINGS", "C_LOCATION"])]
+        )]
 
     sess["booking"] = None
     return _greeting_pack(agent)
@@ -2110,7 +2102,7 @@ def _kb_answer(agent: Dict[str, Any], question: str) -> Optional[str]:
     return f"{lead} {snippet}\n\nWant me to help with anything else?"
 
 
-_CONVERSATION_STYLE = """Conversation style: talk like a real, helpful person messaging on WhatsApp. Be warm, direct and natural, using contractions and varied sentence length. Avoid keyword lists, resume-speak and phrases like "as an AI". Use at most three short bullets only when the user asks for a list. Ask at most one clarifying question when useful, and use recent messages to understand short follow-ups. Keep the reply to two to four sentences unless the user asks for more detail. Do not mention retrieval, knowledge bases or being an AI assistant."""
+_CONVERSATION_STYLE = """Conversation style: talk like a real, helpful person messaging on WhatsApp. Be warm, direct and natural, using contractions and varied sentence length. Avoid keyword lists, resume-speak, numbered options, menu prompts and phrases like "as an AI". Never send interactive buttons. Use at most three short bullets only when the user asks for a list. Ask at most one clarifying question when useful, and use recent messages to understand short follow-ups. Keep the reply to two to four sentences unless the user asks for more detail. Do not mention retrieval, knowledge bases or being an AI assistant."""
 
 
 def _retrieval_query(question: str, history: List[Dict[str, str]]) -> str:
@@ -2179,7 +2171,7 @@ def ai_answer(agent: Dict[str, Any], question: str, sess: Dict[str, Any]) -> Tup
         {"role": "assistant", "content": answer},
     ])
     sess["history"] = sess["history"][-10:]
-    replies = [text_msg(answer), button_msg(agent, "Anything else?")]
+    replies = [text_msg(answer)]
     return replies, engine
 
 
@@ -2296,20 +2288,15 @@ def build_reply(user: str, text: str = "", button_id: Optional[str] = None) -> D
                 return _result(agent, [text_msg(f"Switched ✅ {agent['name']} is now live.")] + _greeting_pack(agent),
                                engine="switch", switched=True, session=sess)
         quick_by_id = {q["id"]: q for q in agent.get("quick_replies", [])}
+        spec = agent.get("buttons", {}).get(bid)
+        if spec and spec.get("booking"):
+            return _result(agent, _start_booking(sess, agent), session=sess)
         quick = quick_by_id.get(bid)
         if quick:
-            spec = agent.get("buttons", {}).get(bid)
-            if spec and spec.get("booking"):
-                return _result(agent, _start_booking(sess, agent), session=sess)
             replies, engine = ai_answer(agent, quick["title"], sess)
             return _result(agent, replies, engine=engine, session=sess)
-        spec = agent.get("buttons", {}).get(bid)
         if spec:
-            replies = [text_msg(spec.get("text", ""))]
-            nxt = spec.get("next")
-            if nxt:
-                replies.append(button_msg(agent, "Anything else?", nxt))
-            return _result(agent, replies, session=sess)
+            return _result(agent, [text_msg(spec.get("text", ""))], session=sess)
 
     # 6) Greetings / empty message
     if not text:
@@ -2328,16 +2315,8 @@ def build_reply(user: str, text: str = "", button_id: Optional[str] = None) -> D
         return _result(agent, [
             text_msg(
                 f"It sounds like you need the {other['name']}. Only one agent is live on this inbox right now, "
-                f"so {agent['name']} is answering. Should I switch?"
-            ),
-            {
-                "type": "buttons",
-                "body": "Switch agent?",
-                "buttons": [
-                    {"id": f"SWITCH_TO_{other_id}", "title": f"Use {other['name'].replace(' Agent', '')}"},
-                    {"id": agent["quick_replies"][0]["id"], "title": agent["quick_replies"][0]["title"]},
-                ],
-            },
+                f"so I can switch if you'd like. Just say 'use {other_id}' and I'll switch."
+            )
         ], session=sess)
 
     # 9) Free-form question → Groq, with KB fallback
