@@ -20,8 +20,8 @@
     --text: #eaf0fa;
     --muted: #8194ad;
     --muted-2: #5b6c85;
-    --accent: #06d6a0;
-    --accent-ink: #04120e;
+    --accent: #0f9d76;
+    --accent-ink: #ffffff;
     --bot: #13243a;
     --user: #0d4a3d;
     --danger: #fb7185;
@@ -58,8 +58,8 @@
   .brand-mark {
     width: 30px; height: 30px; border-radius: 9px;
     display: grid; place-items: center;
-    background: linear-gradient(145deg, #06d6a0, #0e9f7d);
-    color: #04120e; font-weight: 800; font-size: 15px;
+    background: linear-gradient(145deg, #0f9d76, #0e9f7d);
+    color: #ffffff; font-weight: 800; font-size: 15px;
   }
   .brand strong { font-size: 13.5px; letter-spacing: -.01em; }
   .pagebar .spacer { flex: 1; }
@@ -109,8 +109,8 @@
   .avatar {
     width: 42px; height: 42px; border-radius: 13px; flex: none;
     display: grid; place-items: center; font-size: 21px;
-    background: color-mix(in srgb, var(--agent, #06d6a0) 16%, #0c1625);
-    border: 1px solid color-mix(in srgb, var(--agent, #06d6a0) 35%, transparent);
+    background: color-mix(in srgb, var(--agent, #0f9d76) 16%, #0c1625);
+    border: 1px solid color-mix(in srgb, var(--agent, #0f9d76) 35%, transparent);
   }
   .head-meta { min-width: 0; flex: 1; }
   .head-meta h1 { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -407,7 +407,7 @@
     animation: drop .2s ease-out;
   }
   .login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-  .login-brand .brand-mark { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(145deg, #06d6a0, #0e9f7d); color: #04120e; font-weight: 800; font-size: 18px; }
+  .login-brand .brand-mark { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(145deg, #0f9d76, #0e9f7d); color: #ffffff; font-weight: 800; font-size: 18px; }
   .login-card h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
   .login-card .sub { margin: 5px 0 16px; font-size: 12px; color: var(--muted); line-height: 1.5; }
   .login-tabs { display: flex; gap: 6px; margin-bottom: 16px; border: 1px solid var(--border); border-radius: 10px; padding: 4px; background: #0a1424; }
@@ -649,11 +649,11 @@
 
   function renderHeader() {
     const agent = agentById(activeId);
-    document.documentElement.style.setProperty('--agent', agent.accent || '#06d6a0');
+    document.documentElement.style.setProperty('--agent', agent.accent || '#0f9d76');
     $('#agentAvatar').textContent = agent.icon || '🤖';
     $('#agentName').textContent = agent.name || 'Agent';
     $('#agentStatus').textContent = online ? 'online · WhatsApp assistant' : 'demo mode · backend offline';
-    $('#agentAvatar').style.setProperty('--agent', agent.accent || '#06d6a0');
+    $('#agentAvatar').style.setProperty('--agent', agent.accent || '#0f9d76');
     $('#apiLabel').textContent = apiUrl('/api/chat');
     const pop = $('#agentPop');
     if (!pop.hidden) renderAgentList();
@@ -665,7 +665,7 @@
       const live = agent.id === activeId;
       return `
         <button class="agent-option ${live ? 'active' : ''}" data-switch="${esc(agent.id)}"
-                style="--accent-2:${esc(agent.accent || '#06d6a0')}" aria-pressed="${live}">
+                style="--accent-2:${esc(agent.accent || '#0f9d76')}" aria-pressed="${live}">
           <span class="ico">${esc(agent.icon || '🤖')}</span>
           <span class="txt"><strong>${esc(agent.name)}</strong><span>${esc(agent.description || '')}</span></span>
           <span class="check">✓</span>

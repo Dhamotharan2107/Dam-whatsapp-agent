@@ -21,7 +21,7 @@
     --text: #eaf0fa;
     --muted: #8194ad;
     --muted-2: #5b6c85;
-    --accent: #06d6a0;
+    --accent: #0f9d76;
     --accent-soft: rgba(6, 214, 160, .12);
     --danger: #fb7185;
     --blue: #3b82f6;
@@ -64,8 +64,8 @@
   .brand-mark {
     width: 34px; height: 34px; border-radius: 10px;
     display: grid; place-items: center;
-    background: linear-gradient(145deg, #06d6a0, #0e9f7d);
-    color: #04120e; font-weight: 800; font-size: 17px;
+    background: linear-gradient(145deg, #0f9d76, #0e9f7d);
+    color: #ffffff; font-weight: 800; font-size: 17px;
     box-shadow: 0 6px 18px -6px rgba(6, 214, 160, .8);
     flex: none;
   }
@@ -107,7 +107,7 @@
   }
   .btn:hover { border-color: #35507a; background: var(--panel-2); }
   .btn.primary {
-    background: var(--accent); border-color: transparent; color: #04120e;
+    background: var(--accent); border-color: transparent; color: #ffffff;
     box-shadow: 0 8px 22px -10px rgba(6, 214, 160, .9);
   }
   .btn.primary:hover { background: #22e6b2; }
@@ -180,7 +180,7 @@
     background: color-mix(in srgb, var(--agent) 12%, rgba(9, 15, 26, .6));
     box-shadow: 0 0 0 1px color-mix(in srgb, var(--agent) 25%, transparent) inset, 0 10px 30px -18px var(--agent);
   }
-  .demo-toggle.live .state { color: #04120e; background: var(--agent); border-color: transparent; }
+  .demo-toggle.live .state { color: #ffffff; background: var(--agent); border-color: transparent; }
 
   .canvas-shell {
     position: relative;
@@ -217,7 +217,7 @@
 
   /* ---------------- nodes ---------------- */
   .node {
-    --agent: #06d6a0;
+    --agent: #0f9d76;
     position: absolute;
     width: 264px;
     padding: 14px 15px 12px;
@@ -260,7 +260,7 @@
     border: 1px solid var(--border); color: var(--muted-2);
     flex: none;
   }
-  .node.live .node-state { color: #04120e; background: var(--agent); border-color: transparent; }
+  .node.live .node-state { color: #ffffff; background: var(--agent); border-color: transparent; }
   .node-desc {
     margin: 11px 0 10px;
     font-size: 11.5px; line-height: 1.5; color: #9db0c8;
@@ -313,7 +313,7 @@
 
   .ghost-add {
     position: absolute; width: 264px; min-height: 116px;
-    border: 1.5px dashed #2b3d5a; border-radius: 15px;
+    border: 1.5px dashed #cbd5e1; border-radius: 15px;
     background: rgba(11, 18, 30, .35);
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
     color: var(--muted-2); font-size: 12px; font-weight: 600;
@@ -342,8 +342,8 @@
   .live-icon {
     width: 48px; height: 48px; border-radius: 13px; flex: none;
     display: grid; place-items: center; font-size: 24px;
-    background: color-mix(in srgb, var(--agent, #06d6a0) 14%, transparent);
-    border: 1px solid color-mix(in srgb, var(--agent, #06d6a0) 35%, transparent);
+    background: color-mix(in srgb, var(--agent, #0f9d76) 14%, transparent);
+    border: 1px solid color-mix(in srgb, var(--agent, #0f9d76) 35%, transparent);
   }
   .live-card h3 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
   .live-card .sub { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); margin-top: 3px; }
@@ -392,7 +392,7 @@
   }
   .ws-input input:focus { outline: none; border-color: rgba(6, 214, 160, .5); }
   .ws-input button {
-    border: none; border-radius: 8px; background: var(--accent); color: #04120e;
+    border: none; border-radius: 8px; background: var(--accent); color: #ffffff;
     width: 31px; display: grid; place-items: center;
   }
   .ws-input button svg { width: 13px; height: 13px; }
@@ -546,12 +546,12 @@
     animation: rise .2s ease-out;
   }
   .login-brand { display: flex; align-items: center; gap: 11px; margin-bottom: 14px; }
-  .login-brand .brand-mark { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(145deg, #06d6a0, #0e9f7d); color: #04120e; font-weight: 800; font-size: 18px; }
+  .login-brand .brand-mark { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(145deg, #0f9d76, #0e9f7d); color: #ffffff; font-weight: 800; font-size: 18px; }
   .login-card h1 { margin: 0; font-size: 18px; font-weight: 700; }
   .login-card .sub { margin: 5px 0 16px; font-size: 12px; color: var(--muted); line-height: 1.5; }
   .login-tabs { display: flex; gap: 6px; margin-bottom: 16px; border: 1px solid var(--border); border-radius: 10px; padding: 4px; background: #0a1424; }
   .login-tabs button { flex: 1; border: 0; border-radius: 7px; padding: 8px; font-size: 12.5px; font-weight: 700; background: transparent; color: var(--muted); }
-  .login-tabs button.active { background: var(--accent); color: #04120e; }
+  .login-tabs button.active { background: var(--accent); color: #ffffff; }
   .login-card .field { margin-bottom: 12px; }
   .login-error { color: var(--danger); font-size: 11.5px; min-height: 15px; margin: 4px 0 8px; }
   .login-submit { width: 100%; justify-content: center; padding: 11px; }
@@ -641,10 +641,10 @@
         <svg id="wires" aria-hidden="true">
           <defs>
             <marker id="arrow-live" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M0,0 L10,5 L0,10 z" fill="#06d6a0"></path>
+              <path d="M0,0 L10,5 L0,10 z" fill="#0f9d76"></path>
             </marker>
             <marker id="arrow-idle" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-              <path d="M0,0 L10,5 L0,10 z" fill="#2b3d5a"></path>
+              <path d="M0,0 L10,5 L0,10 z" fill="#cbd5e1"></path>
             </marker>
           </defs>
           <g id="wireLayer"></g>
@@ -728,7 +728,7 @@
           </div>
           <div class="field">
             <label for="fAccent">Accent</label>
-            <div class="accent-row"><input id="fAccent" type="color" value="#06d6a0" /></div>
+            <div class="accent-row"><input id="fAccent" type="color" value="#0f9d76" /></div>
           </div>
         </div>
         <div class="field">
@@ -938,7 +938,7 @@
     freelance: { label: 'Projects', icon: '🧑‍💻', accent: '#10b981' },
     support: { label: 'Support', icon: '🎧', accent: '#f59e0b' },
     sales: { label: 'Sales', icon: '📈', accent: '#ef4444' },
-    custom: { label: 'Custom', icon: '🤖', accent: '#06d6a0' }
+    custom: { label: 'Custom', icon: '🤖', accent: '#0f9d76' }
   };
 
   const defaultApiBase = () => (location.protocol === 'http:' || location.protocol === 'https:')
@@ -1050,7 +1050,7 @@
   }
 
   function addLog(message, color) {
-    state.log.unshift({ t: Date.now(), text: message, color: color || '#06d6a0' });
+    state.log.unshift({ t: Date.now(), text: message, color: color || '#0f9d76' });
     state.log = state.log.slice(0, 14);
     renderLog();
     save();
@@ -1096,7 +1096,7 @@
      Rendering — demo bar
   ------------------------------------------------------------------ */
   function renderDemoBar() {
-    const parts = ['<div class="demo-bar-label"><span class="dot" style="color:#06d6a0"></span>Demo mode</div>'];
+    const parts = ['<div class="demo-bar-label"><span class="dot" style="color:#0f9d76"></span>Demo mode</div>'];
     state.agents.forEach((agent) => {
       const live = agent.id === state.activeId;
       parts.push(`
@@ -1154,17 +1154,17 @@
   function hubMarkup() {
     const live = activeAgent();
     return `
-      <article class="node hub" id="hubNode" style="left:${state.hub.x}px;top:${state.hub.y}px;--agent:#06d6a0"
+      <article class="node hub" id="hubNode" style="left:${state.hub.x}px;top:${state.hub.y}px;--agent:#0f9d76"
                tabindex="-1" aria-label="WhatsApp inbox source">
         <div class="node-top">
           <div class="node-icon">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;color:#06d6a0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width:20px;height:20px;color:#0f9d76">
               <path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-3.8-.9L3 21l1.9-4.9A8.4 8.4 0 0 1 3.6 11 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5Z"/>
             </svg>
           </div>
           <div class="node-meta">
             <div class="node-name">WhatsApp inbox</div>
-            <div class="node-type"><span class="dot" style="color:#06d6a0"></span>Incoming messages</div>
+            <div class="node-type"><span class="dot" style="color:#0f9d76"></span>Incoming messages</div>
           </div>
         </div>
         <div class="node-foot">
@@ -1221,7 +1221,7 @@
       const live = agent.id === state.activeId;
       parts.push(`<path class="wire ${live ? 'live' : ''}" d="${d}" marker-end="url(#${live ? 'arrow-live' : 'arrow-idle'})"></path>`);
       if (live) {
-        parts.push(`<circle cx="${hubX}" cy="${hubY}" r="4" fill="#06d6a0"></circle>`);
+        parts.push(`<circle cx="${hubX}" cy="${hubY}" r="4" fill="#0f9d76"></circle>`);
         parts.push(`<circle cx="${hubX}" cy="${hubY}" r="4" class="hub-ring-live"></circle>`);
       }
     });
@@ -1283,7 +1283,7 @@
     list.innerHTML = state.log.map((item) => `
       <div class="log-item">
         <time>${new Date(item.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
-        <span class="dot" style="color:${esc(item.color || '#06d6a0')}"></span>
+        <span class="dot" style="color:${esc(item.color || '#0f9d76')}"></span>
         <span>${esc(item.text)}</span>
       </div>`).join('');
   }
@@ -1417,7 +1417,7 @@
     if (agent) {
       $('#fName').value = agent.name;
       $('#fType').value = agent.type || 'custom';
-      $('#fAccent').value = agent.accent || '#06d6a0';
+      $('#fAccent').value = agent.accent || '#0f9d76';
       $('#fDesc').value = agent.description || '';
       $('#fKeywords').value = (agent.keywords || []).join(', ');
       $('#fGreeting').value = agent.greeting || '';
@@ -1436,7 +1436,7 @@
     event.preventDefault();
     const name = $('#fName').value.trim();
     const type = $('#fType').value;
-    const accent = $('#fAccent').value || '#06d6a0';
+    const accent = $('#fAccent').value || '#0f9d76';
     const description = $('#fDesc').value.trim();
     const keywords = $('#fKeywords').value.split(',').map((k) => k.trim().toLowerCase()).filter(Boolean).slice(0, 12);
     const greeting = $('#fGreeting').value.trim();
@@ -1790,7 +1790,7 @@
       if (data.config && !data.config.groq) {
         addLog('API online · Groq key not set, using the knowledge base', '#f59e0b');
       } else {
-        addLog('API online', '#06d6a0');
+        addLog('API online', '#0f9d76');
       }
     } catch (err) {
       setSync('err', 'Offline — local demo mode', 'Backend not reachable. The builder still saves your workflow in this browser.');
@@ -1831,7 +1831,7 @@
           name: String(a.name || 'Agent ' + (index + 1)).slice(0, 40),
           type: TYPE_META[a.type] ? a.type : 'custom',
           icon: String(a.icon || '🤖').slice(0, 8),
-          accent: /^#[0-9a-f]{6}$/i.test(a.accent || '') ? a.accent : '#06d6a0',
+          accent: /^#[0-9a-f]{6}$/i.test(a.accent || '') ? a.accent : '#0f9d76',
           description: String(a.description || ''),
           keywords: Array.isArray(a.keywords) ? a.keywords.map(String) : [],
           greeting: String(a.greeting || ''),
