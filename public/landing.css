@@ -1,4 +1,4 @@
-/* Clean, minimal landing page – user-friendly and focused. */
+/* Clean, minimal landing page – focused and user-friendly. */
 :root {
   --bg: #fafbfc;
   --surface: #ffffff;
@@ -153,49 +153,8 @@ h1 .accent { color: var(--accent); }
 .side-state { font-size: 11px; color: var(--muted); }
 .side-state.ok { color: var(--accent-dark); }
 
-/* ---------- Sections ---------- */
-.section { padding: 96px 0 0; }
-.section-head { max-width: 620px; }
-.section-head.centered { margin: 0 auto; text-align: center; }
-.kicker { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
-.section-head h2 {
-  margin: 12px 0 0; font-size: clamp(28px, 4vw, 42px); line-height: 1.14;
-  letter-spacing: -.03em; font-weight: 800;
-}
-.section-head p { margin: 14px 0 0; font-size: 15.5px; line-height: 1.7; color: var(--muted); }
-
-/* ---------- Features ---------- */
-.feature-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 48px; }
-.feature-card {
-  background: var(--surface); border: 1px solid var(--border);
-  border-radius: 20px; padding: 28px; box-shadow: var(--shadow-sm);
-  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
-}
-.feature-card:hover { transform: translateY(-4px); border-color: #c7f0df; box-shadow: var(--shadow-md); }
-.feature-icon {
-  width: 46px; height: 46px; border-radius: 13px; margin-bottom: 18px;
-  display: grid; place-items: center; background: var(--accent-soft); color: var(--accent);
-  border: 1px solid #c7f0df;
-}
-.feature-card h3 { margin: 0; font-size: 17px; letter-spacing: -.015em; }
-.feature-card p { margin: 9px 0 0; font-size: 14px; line-height: 1.65; color: var(--muted); }
-
-/* ---------- Steps ---------- */
-.steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 48px; }
-.step {
-  position: relative; background: var(--surface); border: 1px solid var(--border);
-  border-radius: 20px; padding: 28px; box-shadow: var(--shadow-sm);
-}
-.step-num {
-  width: 34px; height: 34px; border-radius: 50%; margin-bottom: 18px;
-  display: grid; place-items: center; font-size: 13px; font-weight: 800;
-  background: var(--accent-soft); color: var(--accent-dark); border: 1px solid #c7f0df;
-}
-.step h3 { margin: 0; font-size: 17px; letter-spacing: -.015em; }
-.step p { margin: 9px 0 0; font-size: 14px; line-height: 1.65; color: var(--muted); }
-
 /* ---------- CTA ---------- */
-.cta-section { padding: 96px 0 0; }
+.cta-section { padding: 72px 0 0; }
 .cta-card {
   text-align: center; padding: 56px 32px; border-radius: 26px;
   background: linear-gradient(135deg, var(--accent), var(--accent-dark));
@@ -207,16 +166,12 @@ h1 .accent { color: var(--accent); }
 .cta-card .btn:hover { transform: translateY(-2px); background: #f0fdf9; }
 
 /* ---------- Footer ---------- */
-.footer { margin-top: 96px; border-top: 1px solid var(--border); padding: 28px 0; }
+.footer { margin-top: 72px; border-top: 1px solid var(--border); padding: 28px 0; }
 .footer-inner { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--muted-2); }
 .footer a { color: var(--muted); }
 .footer a:hover { color: var(--text); }
 
 /* ---------- Responsive ---------- */
-@media (max-width: 900px) {
-  .feature-grid { grid-template-columns: 1fr 1fr; }
-  .steps { grid-template-columns: 1fr; }
-}
 @media (max-width: 760px) {
   .site-nav { display: none; }
   .header-inner { height: 62px; }
@@ -224,11 +179,9 @@ h1 .accent { color: var(--accent); }
   .preview-body { grid-template-columns: 1fr; }
   .preview-side { border-left: 0; border-top: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; }
   .side-card { flex: 1 1 160px; }
-  .section, .cta-section { padding-top: 72px; }
-  .footer { margin-top: 72px; }
+  .cta-section { padding-top: 56px; }
 }
 @media (max-width: 600px) {
-  .feature-grid { grid-template-columns: 1fr; }
   .hero-actions { flex-direction: column; align-items: stretch; }
   .hero-actions .btn { width: 100%; }
   .hero-points { gap: 12px; }
