@@ -3,169 +3,173 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>DAM WhatsApp Agent — Build AI WhatsApp Workflows</title>
-<meta name="description" content="Register once, connect WaGate, GroqCloud and MCP servers, build workflows and templates, then chat with your live WhatsApp agent." />
+<title>DAM WhatsApp Agent — Smart WhatsApp Automation</title>
+<meta name="description" content="Connect WhatsApp, add your AI model and tools, then launch a smart assistant that answers, books and routes conversations — all from one simple dashboard." />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="landing.css" />
 </head>
 <body>
 
-<nav class="nav">
-  <div class="nav-inner">
-    <a class="logo" href="index.html"><span class="logo-mark">D</span> DAM WhatsApp Agent</a>
-    <div class="nav-links">
+<header class="site-header">
+  <div class="container header-inner">
+    <a href="index.html" class="brand">
+      <span class="brand-mark">D</span>
+      <span>DAM WhatsApp Agent</span>
+    </a>
+    <nav class="site-nav" aria-label="Primary">
       <a href="#features">Features</a>
-      <a href="#flow">Workflow</a>
-      <a href="dashboard.html">Dashboard</a>
-      <a href="mcp.html">Multi-MCP</a>
-      <a href="workflow-builder.html">Builder</a>
-      <a href="chat-ui.html">Chat</a>
-    </div>
-    <div class="nav-actions">
-      <a class="btn" href="dashboard.html">Login</a>
-      <a class="btn primary" href="dashboard.html">Get started</a>
+      <a href="#how">How it works</a>
+      <a href="chat-ui.html">Live chat</a>
+    </nav>
+    <div class="header-actions">
+      <a href="dashboard.html" class="link-btn">Sign in</a>
+      <a href="dashboard.html" class="btn btn-primary btn-small">Get started</a>
     </div>
   </div>
-</nav>
+</header>
 
-<main class="wrap">
+<main>
   <section class="hero">
-    <div class="hero-grid">
-      <div>
-        <span class="eyebrow"><span class="dot"></span> AI • MCP • WhatsApp automation</span>
-        <h1>Build your AI WhatsApp agent with <span class="grad">workflows, templates & MCP.</span></h1>
-        <p class="lede">
-          One place to register, connect WaGate and GroqCloud, plug in multiple MCP servers,
-          design your agent workflow, create message templates and test everything in a live chat.
-          No <code>.env</code> setup — your workspace is configured from the UI.
-        </p>
-        <div class="actions">
-          <a class="btn primary" href="dashboard.html">
-            Start building
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
-          </a>
-          <a class="btn" href="workflow-builder.html">
-            Open workflow studio
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="6" r="2.4"/><circle cx="19" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M7 7.5 10 16M17 7.5 14 16"/></svg>
-          </a>
-        </div>
-        <div class="trust">
-          <span><i></i> Unique per-user webhook</span>
-          <span><i></i> HTTP / SSE / stdio MCP</span>
-          <span><i></i> Mobile responsive</span>
-        </div>
+    <div class="container hero-inner">
+      <span class="badge"><span class="badge-dot"></span> AI WhatsApp automation, simplified</span>
+      <h1>Turn WhatsApp into your smartest <span class="accent">customer channel.</span></h1>
+      <p class="sub">Connect your WhatsApp gateway, add your AI model and tools, and launch an assistant that answers, books and routes conversations — with no code and no .env files.</p>
+      <div class="hero-actions">
+        <a href="dashboard.html" class="btn btn-primary">Get started free</a>
+        <a href="#how" class="btn btn-secondary">See how it works</a>
       </div>
+      <ul class="hero-points">
+        <li>No setup files</li>
+        <li>Unique per-user webhook</li>
+        <li>Ready for MCP tools</li>
+      </ul>
 
-      <div class="hero-visual">
-        <div class="hero-glow"></div>
-        <div class="window">
-          <div class="window-bar">
-            <span class="dots"><i></i><i></i><i></i></span>
-            <span class="title">live-agent · demo session</span>
-            <span class="live-badge"><i></i> Live preview</span>
+      <div class="preview" aria-hidden="true">
+        <div class="preview-window">
+          <div class="preview-bar">
+            <span class="preview-dots"><i></i><i></i><i></i></span>
+            <span class="preview-title">DAM WhatsApp Agent</span>
+            <span class="preview-status"><i></i> Live</span>
           </div>
-          <div class="window-body">
-            <div class="chat-line"><div class="chat-avatar">💼</div><div class="bubble">Hi! You're talking to Dhamotharan's hiring assistant. He's an AI &amp; Backend Engineer open to full-time roles.</div></div>
-            <div class="chat-line"><div class="bubble me">What is your expected CTC?</div></div>
-            <div class="chips"><span class="chip">Skills</span><span class="chip">Experience</span><span class="chip">CTC &amp; notice</span></div>
-            <div class="terminal">
-<span class="c"># your unique webhook</span>
-POST <span class="b">https://dam-whatsapp-agent.vercel.app/uid0189/webhook</span>
-<span class="y">Authorization</span>: Bearer <span class="g">&lt;wa-gate-token&gt;</span>
-<span class="c"># mcp connections</span>
-filesystem, http-server, sse-tools
+          <div class="preview-body">
+            <div class="preview-chat">
+              <div class="chat-row">
+                <div class="avatar">💼</div>
+                <div class="bubble">Hi! I'm the Recruiter agent. Ask me about experience, skills or availability.</div>
+              </div>
+              <div class="chat-row me">
+                <div class="bubble me">Are you available for a full-time role?</div>
+              </div>
+              <div class="chat-row">
+                <div class="avatar">💼</div>
+                <div class="bubble">Yes — I'm open to full-time opportunities. Want to book an interview?</div>
+              </div>
+              <div class="quick-replies">
+                <span>Book interview</span>
+                <span>View skills</span>
+                <span>Notice period</span>
+              </div>
             </div>
+            <aside class="preview-side">
+              <div class="side-card">
+                <span class="side-label">Active agent</span>
+                <strong>Recruiter Agent</strong>
+                <span class="side-state">● Online</span>
+              </div>
+              <div class="side-card">
+                <span class="side-label">Connections</span>
+                <strong>WaGate · NVIDIA</strong>
+                <span class="side-state ok">● Connected</span>
+              </div>
+            </aside>
           </div>
         </div>
       </div>
-    </div>
-
-    <div class="stats">
-      <div class="stat"><strong>1</strong><span>unified WhatsApp inbox</span></div>
-      <div class="stat"><strong>∞</strong><span>MCP server connections</span></div>
-      <div class="stat"><strong>2</strong><span>specialist agents</span></div>
-      <div class="stat"><strong>0</strong><span>.env files required</span></div>
     </div>
   </section>
 
   <section class="section" id="features">
-    <div class="section-head">
-      <div class="kicker">Everything connected</div>
-      <h2>From setup to a working assistant — in one UI.</h2>
-      <p>Each part is built to be configured once, saved per user, and reused across the workflow builder and live chat.</p>
-    </div>
-    <div class="cards">
-      <div class="card">
-        <div class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="7" r="4"/></svg></div>
-        <h3>Secure account</h3>
-        <p>Register with name, phone, email and a confirmed password. Every setting is tied to your account.</p>
-        <span class="tag">Login required</span>
+    <div class="container">
+      <div class="section-head centered">
+        <span class="kicker">Everything you need</span>
+        <h2>One simple workspace for your WhatsApp AI.</h2>
+        <p>Connect, build and chat from one clean dashboard — no scattered config files.</p>
       </div>
-      <div class="card">
-        <div class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-3.8-.9L3 21l1.9-4.9A8.4 8.4 0 0 1 3.6 11 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5Z"/></svg></div>
-        <h3>WaGate delivery</h3>
-        <p>Add your sending URL, token and verify token. Get a unique webhook like <code>/uid0189/webhook</code>.</p>
-        <span class="tag">Send + receive</span>
-      </div>
-      <div class="card">
-        <div class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6l-8-4Z"/></svg></div>
-        <h3>GroqCloud replies</h3>
-        <p>Use your own API key and model name for fast LLM answers, with knowledge-base fallback.</p>
-        <span class="tag">LLM + RAG</span>
-      </div>
-      <div class="card">
-        <div class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="12" cy="18" r="2.4"/><path d="M8 7.5 10.8 16M16 7.5 13.2 16M8.4 6h7.2"/></svg></div>
-        <h3>Multi-MCP Connect</h3>
-        <p>Add multiple MCP servers over HTTP, SSE or stdio commands, then test each connection from the UI.</p>
-        <span class="tag">Open MCP ready</span>
-      </div>
-      <div class="card">
-        <div class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></div>
-        <h3>Workflow studio</h3>
-        <p>Drag nodes, add custom agents, switch the live agent and route conversations your way.</p>
-        <span class="tag">Customizable</span>
-      </div>
-      <div class="card">
-        <div class="icon"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg></div>
-        <h3>Template studio</h3>
-        <p>Fetch WaGate templates, create your own with buttons, save them and send to any number.</p>
-        <span class="tag">Fetch · create · send</span>
+
+      <div class="feature-grid">
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.9 8.9 0 0 1-3.8-.9L3 21l1.9-4.9A8.4 8.4 0 0 1 3.6 11 8.4 8.4 0 0 1 12 3a8.4 8.4 0 0 1 9 8.5Z"/></svg>
+          </div>
+          <h3>Connect WhatsApp</h3>
+          <p>Add your WaGate URL, token and webhook in a few clicks, then fetch and send templates right from the UI.</p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 6v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V6l-8-4Z"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+          <h3>Bring your AI &amp; tools</h3>
+          <p>Use your own NVIDIA or Groq API key, upload knowledge and connect MCP servers for richer responses.</p>
+        </article>
+
+        <article class="feature-card">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="19" cy="12" r="2"/></svg>
+          </div>
+          <h3>Build and chat</h3>
+          <p>Customise agents in the visual workflow studio, switch the live agent and test everything in a real chat.</p>
+        </article>
       </div>
     </div>
   </section>
 
-  <section class="section" id="flow">
-    <div class="section-head">
-      <div class="kicker">Guided setup</div>
-      <h2>Five steps from blank account to live chat.</h2>
-      <p>The onboarding wizard walks through every connection, then drops you into the workflow studio or chat.</p>
-    </div>
-    <div class="flow">
-      <div class="flow-step"><div class="num">1</div><strong>Create account</strong><span>Name, phone, email, password and confirm password.</span></div>
-      <div class="flow-step"><div class="num">2</div><strong>Connect WaGate</strong><span>URL, token and verify token, then copy your webhook.</span></div>
-      <div class="flow-step"><div class="num">3</div><strong>Connect Groq</strong><span>Add your GroqCloud key and model name.</span></div>
-      <div class="flow-step"><div class="num">4</div><strong>Add MCP servers</strong><span>HTTP, SSE or stdio connections, saved per user.</span></div>
-      <div class="flow-step"><div class="num">5</div><strong>Build and chat</strong><span>Customize workflow and templates, then open chat.</span></div>
+  <section class="section" id="how">
+    <div class="container">
+      <div class="section-head centered">
+        <span class="kicker">How it works</span>
+        <h2>Live in three simple steps.</h2>
+      </div>
+
+      <ol class="steps">
+        <li class="step">
+          <span class="step-num">1</span>
+          <h3>Create your account</h3>
+          <p>Sign up and get your own workspace with a unique webhook URL.</p>
+        </li>
+        <li class="step">
+          <span class="step-num">2</span>
+          <h3>Connect AI &amp; tools</h3>
+          <p>Add your NVIDIA or Groq key, upload knowledge and attach MCP servers.</p>
+        </li>
+        <li class="step">
+          <span class="step-num">3</span>
+          <h3>Build and chat</h3>
+          <p>Customise agents in the workflow studio and test everything in live chat.</p>
+        </li>
+      </ol>
     </div>
   </section>
 
-  <section class="cta">
-    <div>
-      <h2>Ready to connect your WhatsApp workspace?</h2>
-      <p>Open the login gate to register, or go straight to the builder if your account is already set up.</p>
-    </div>
-    <div class="actions">
-      <a class="btn primary" href="dashboard.html">Register / Login</a>
-      <a class="btn" href="workflow-builder.html">Open builder</a>
+  <section class="cta-section">
+    <div class="container">
+      <div class="cta-card">
+        <h2>Ready to launch your WhatsApp assistant?</h2>
+        <p>Create your workspace and start replying smarter in minutes.</p>
+        <a href="dashboard.html" class="btn">Get started</a>
+      </div>
     </div>
   </section>
-
-  <footer>
-    <span>Dhamotharan N · AI &amp; Backend Engineer · <a href="https://dhamotharan.in">dhamotharan.in</a></span>
-    <span>Python · Groq · WaGate · MCP · RAG · WhatsApp automation</span>
-  </footer>
 </main>
+
+<footer class="footer">
+  <div class="container footer-inner">
+    <span>© 2026 DAM WhatsApp Agent</span>
+    <span>Built by Dhamotharan N · <a href="https://dhamotharan.in">dhamotharan.in</a></span>
+  </div>
+</footer>
+
 </body>
 </html>
