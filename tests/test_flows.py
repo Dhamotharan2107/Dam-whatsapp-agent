@@ -988,6 +988,36 @@ class RetrievalTests(unittest.TestCase):
         self.assertEqual(text, "")
 
 
+
+class NvidiaProviderTests(unittest.TestCase):
+    def _call(self, key, env):
+        response = mock.Mock()
+        response.json.return_value = {"choices": [{"message": {"content": " Hi! "}}]}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(core, "GROQ_API_KEY", key), \
+                mock.patch.object(core, "GROQ_MODEL", "meta-llama/llama-3.1-8b-instant"), \
+                mock.patch.object(core.requests, "post", return_value=response) as post:
+            self.assertEqual(core._groq_answer(core.get_agent("recruiter"), "skills?", []), "Hi!")
+        return post.call_args
+
+    def test_nvapi_key_uses_nvidia(self):
+        call = self._call("nvapi-test", {})
+        self.assertEqual(call.args[0], core.NVIDIA_URL)
+        self.assertEqual(call.kwargs["json"]["model"], core.NVIDIA_DEFAULT_MODEL)
+        self.assertFalse(call.kwargs["json"]["stream"])
+        self.assertEqual(call.kwargs["json"]["chat_template_kwargs"], {"enable_thinking": False})
+
+    def test_env_key_wins_over_saved_groq_key(self):
+        call = self._call("gsk_test", {"NVIDIA_API_KEY": "nvapi-env"})
+        self.assertEqual(call.args[0], core.NVIDIA_URL)
+        self.assertEqual(call.kwargs["headers"]["Authorization"], "Bearer nvapi-env")
+
+    def test_groq_key_still_uses_groq(self):
+        call = self._call("gsk_test", {})
+        self.assertEqual(call.args[0], core.GROQ_URL)
+        self.assertNotIn("chat_template_kwargs", call.kwargs["json"])
+
+
 if __name__ == "__main__":
     unittest.main()
 

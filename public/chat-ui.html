@@ -543,13 +543,13 @@
         <small>Legacy Meta‑style hub.verify_token (optional).</small>
       </div>
       <div class="field">
-        <label for="groqKey">Groq API Key</label>
-        <input id="groqKey" placeholder="your-groq-api-key" />
-        <small>Enables LLM replies via Groq. Without it, answers come from the knowledge base.</small>
+        <label for="groqKey">NVIDIA or Groq API Key</label>
+        <input id="groqKey" placeholder="nvapi-... or gsk_..." />
+        <small>An nvapi- key uses NVIDIA, a gsk_ key uses Groq. Without it, answers come from the knowledge base.</small>
       </div>
       <div class="field">
-        <label for="groqModel">Groq Model</label>
-        <input id="groqModel" placeholder="meta-llama/llama-3.1-8b-instant" />
+        <label for="groqModel">Model</label>
+        <input id="groqModel" placeholder="nvidia/nemotron-3.5-lightning-30b-a3b" />
         <small>Default <code>meta-llama/llama-3.1-8b-instant</code>.</small>
       </div>
     </div>

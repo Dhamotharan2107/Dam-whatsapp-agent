@@ -134,9 +134,9 @@
         '<code class="auth-webhook" id="authWebhook">' + esc(webhook) + '</code>' +
         '<button type="button" class="auth-mini" id="authCopy">Copy webhook</button></div>' +
 
-        '<div class="auth-section"><div class="auth-section-title"><span>2</span> GroqCloud AI</div>' +
+        '<div class="auth-section"><div class="auth-section-title"><span>2</span> AI model (NVIDIA or Groq)</div>' +
         '<div class="auth-grid-2">' +
-        field('authGroqKey', 'Groq API key', 'gsk_...') +
+        field('authGroqKey', 'NVIDIA or Groq API key', 'nvapi-...') +
         field('authGroqModel', 'Model name', cfg.groqModel || 'meta-llama/llama-3.1-8b-instant') +
         '</div></div>' +
 
@@ -255,7 +255,7 @@
         if (data.session) saveSession(data.session);
         return authPost('groq', groq);
       }).then(function (data) {
-        if (!data || !data.ok) { error((data && data.error) || 'Could not save Groq details'); setBusy(false); return; }
+        if (!data || !data.ok) { error((data && data.error) || 'Could not save AI key'); setBusy(false); return; }
         if (data.session) saveSession(data.session);
         setBusy(false);
         step = 'done'; render();

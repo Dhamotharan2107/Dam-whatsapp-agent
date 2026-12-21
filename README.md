@@ -193,6 +193,11 @@ Health, active agent, agent ids, and which integrations are configured.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
+| `NVIDIA_API_KEY` | no | build.nvidia.com key (`nvapi-...`). Takes priority over a saved Groq key. |
+| `NVIDIA_MODEL` | no | Default `nvidia/nemotron-3.5-lightning-30b-a3b`. |
+| `NVIDIA_MEDIA_MODEL` | no | Model for voice notes and photos. Default `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`. |
+| `AUTO_TEMPLATES` | no | Templates the bot may send, as `name: when to send; name2: when to send`. |
+| `NVIDIA_TOOL_MODEL` | no | Model that picks the agent and template. |
 | `GROQ_API_KEY` | no | Enables LLM replies. Without it, answers come from the KB. |
 | `GROQ_MODEL` | no | Default `meta-llama/llama-3.1-8b-instant`. |
 | `WA_API_URL` | no | WaGate API base. Default `https://wagate.opendrap.website/v1`. |

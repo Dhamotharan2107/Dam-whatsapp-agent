@@ -52,6 +52,9 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import requests
 
+import media as media_tools
+import agent_tools
+
 try:  # PostgreSQL persistence for accounts, configs and MCP connections.
     import psycopg2
     from psycopg2.extras import Json  # noqa: F401
@@ -90,6 +93,10 @@ except Exception:  # pragma: no cover - optional on minimal installs
 GROQ_API_KEY = CONFIG_OVERRIDE.get("groqKey", "")
 GROQ_MODEL = CONFIG_OVERRIDE.get("groqModel", "meta-llama/llama-3.1-8b-instant")
 GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+# NVIDIA API Catalog (build.nvidia.com), OpenAI-compatible.
+NVIDIA_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+NVIDIA_DEFAULT_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 
 # WaGate (https://wagate.opendrap.website/docs)
 WA_API_URL = ((os.environ.get("WA_API_URL") or CONFIG_OVERRIDE.get("wagateUrl")) or "https://wagate.opendrap.website/v1").rstrip("/")
@@ -1350,7 +1357,8 @@ def _whatsapp_automation_enabled() -> bool:
 
 def send_template(to: str, template_id: str, language: str = "en",
                   components: Optional[List[Any]] = None,
-                  device_id: Optional[str] = None) -> Dict[str, Any]:
+                  device_id: Optional[str] = None,
+                  allow_lid_fallback: bool = False) -> Dict[str, Any]:
     """Send a WhatsApp template through WaGate."""
     template_id = str(template_id or "").strip()
     if not template_id:
@@ -1364,7 +1372,7 @@ def send_template(to: str, template_id: str, language: str = "en",
             "components": components or [],
         },
     }
-    return _wagate_post(payload, device_id=device_id)
+    return _wagate_post(payload, device_id=device_id, allow_lid_fallback=allow_lid_fallback)
 
 
 _rebuild_registry()
@@ -1920,6 +1928,12 @@ def deliver(
                 to, msg["body"], device_id=device_id,
                 allow_lid_fallback=allow_lid_fallback,
             ))
+        elif msg["type"] == "template":
+            sent = send_template(to, msg["name"], msg["language"], device_id=device_id,
+                                 allow_lid_fallback=allow_lid_fallback)
+            if sent.get("ok"):
+                _session(to).setdefault("templates_sent", []).append(msg["name"])
+            results.append(sent)
         elif msg["type"] == "buttons":
             results.append(send_buttons(
                 to, msg["body"], msg.get("buttons", []),
@@ -2124,8 +2138,31 @@ def _retrieval_query(question: str, history: List[Dict[str, str]]) -> str:
     return " ".join((recent[-2:] + [question])[-3:])[:600]
 
 
+def _llm_settings() -> Tuple[str, str, str]:
+    """Return ``(url, api_key, model)`` for the LLM provider in use.
+
+    ``NVIDIA_API_KEY`` wins; otherwise an ``nvapi-`` key saved in the UI's key
+    field selects NVIDIA and any other key keeps using Groq.
+    """
+    env_key = os.environ.get("NVIDIA_API_KEY", "").strip()
+    saved_key = GROQ_API_KEY.strip()
+    if not env_key and not saved_key.startswith("nvapi-"):
+        return GROQ_URL, saved_key, GROQ_MODEL
+    model = os.environ.get("NVIDIA_MODEL", "").strip()
+    if not model:
+        # Accounts are created with a Groq default model, which NVIDIA rejects.
+        saved_model = GROQ_MODEL.strip()
+        model = (
+            saved_model
+            if saved_model and saved_model != "meta-llama/llama-3.1-8b-instant"
+            else NVIDIA_DEFAULT_MODEL
+        )
+    return NVIDIA_URL, env_key or saved_key, model
+
+
 def _groq_answer(agent: Dict[str, Any], question: str, history: List[Dict[str, str]]) -> Optional[str]:
-    if not GROQ_API_KEY:
+    url, api_key, model = _llm_settings()
+    if not api_key:
         return None
     kb, is_doc = _agent_knowledge_kb(agent)
     threshold = 0.35 if is_doc else 1.0
@@ -2143,18 +2180,82 @@ def _groq_answer(agent: Dict[str, Any], question: str, history: List[Dict[str, s
     messages = [{"role": "system", "content": system}]
     messages += history[-8:]
     messages.append({"role": "user", "content": question})
+    body: Dict[str, Any] = {"model": model, "temperature": 0.45, "max_tokens": 450, "messages": messages}
+    if url == NVIDIA_URL:
+        body["stream"] = False
+        if "nemotron" in model:
+            # Reasoning is slow and can use up max_tokens before any reply.
+            body["chat_template_kwargs"] = {"enable_thinking": False}
     try:
         r = requests.post(
-            GROQ_URL,
-            headers={"Authorization": f"Bearer {GROQ_API_KEY}", "Content-Type": "application/json"},
-            json={"model": GROQ_MODEL, "temperature": 0.45, "max_tokens": 450, "messages": messages},
+            url,
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json=body,
             timeout=25,
         )
         r.raise_for_status()
         return (r.json()["choices"][0]["message"]["content"] or "").strip()
     except Exception as exc:  # pragma: no cover - network dependent
-        print("groq error:", exc)
+        print("llm error:", exc)
         return None
+
+
+def _agent_for(sess: Dict[str, Any]) -> Dict[str, Any]:
+    """This customer's agent if one was chosen for them, else the live agent."""
+    return get_agent(sess["agent"]) if sess.get("agent") else active_agent()
+
+
+def route_message(sender: str, text: str) -> Optional[Dict[str, str]]:
+    """Let the model choose this customer's agent. Returns a template to send, if any."""
+    sess = _session(sender)
+    url, key, _ = _llm_settings()
+    low = (text or "").strip().lower()
+    if (url != NVIDIA_URL or not key or not low or low in STOP_WORDS
+            or sess.get("opted_out") or sess.get("booking") or detect_switch(low)):
+        return None
+    model = os.environ.get("NVIDIA_TOOL_MODEL", "").strip() or NVIDIA_DEFAULT_MODEL
+    agent_id, template = agent_tools.decide(
+        url, key, model, all_agents(), _agent_for(sess)["id"],
+        agent_tools.fetch_templates(WA_API_URL, WA_API_TOKEN), sess.get("history", []), text,
+    )
+    if agent_id:
+        sess["agent"] = agent_id
+    if template and template["name"] in sess.get("templates_sent", []):
+        return None
+    return template
+
+
+def media_reply(sender: str, media: Dict[str, str]) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """Return ``(transcript, None)`` for a voice note, or ``(label, result)`` to send as is."""
+    sess = _session(sender)
+    agent = _agent_for(sess)
+    label = "[voice note]" if media["kind"] == "audio" else "[photo]"
+    url, key, _ = _llm_settings()
+    try:
+        if url != NVIDIA_URL or not key:
+            raise ValueError("voice and image need an NVIDIA key")
+        raw = media_tools.load_bytes(media, WA_API_URL, WA_API_TOKEN)
+        if media["kind"] == "audio":
+            heard = media_tools.transcribe(url, key, media_tools.to_wav(raw))
+            if not heard:
+                raise ValueError("empty transcript")
+            return heard, None
+        caption = media.get("caption", "")
+        system = agent.get("prompt", "") + "\n\n" + _CONVERSATION_STYLE
+        answer = media_tools.describe(url, key, system, media_tools.image_data_url(raw), caption)
+        if not answer:
+            raise ValueError("empty answer")
+        sess.setdefault("history", []).extend([
+            {"role": "user", "content": f"{label} {caption}".strip()},
+            {"role": "assistant", "content": answer},
+        ])
+        sess["history"] = sess["history"][-10:]
+        return label, _result(agent, [text_msg(answer)], engine="ai", session=sess)
+    except Exception as exc:
+        print("media error:", exc)
+        what = "voice note" if media["kind"] == "audio" else "photo"
+        sorry = f"Sorry, I couldn't open that {what}. Could you type your message instead?"
+        return label, _result(agent, [text_msg(sorry)], engine="flow", session=sess)
 
 
 def ai_answer(agent: Dict[str, Any], question: str, sess: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], str]:
@@ -2236,10 +2337,12 @@ def build_reply(user: str, text: str = "", button_id: Optional[str] = None) -> D
     text = (text or "").strip()
     low = text.lower()
     sess = _session(user)
-    agent = active_agent()
+    agent = _agent_for(sess)
 
     # 1) Explicit switch commands, e.g. "use clinic" or "stop recruiter and use clinic"
     target = detect_switch(low)
+    if target:
+        sess.pop("agent", None)
     if target and target != agent["id"]:
         set_active_agent(target)
         agent = get_agent(target)
@@ -2310,7 +2413,7 @@ def build_reply(user: str, text: str = "", button_id: Optional[str] = None) -> D
     # 8) Someone asks about another agent's domain while one is live
     other_id, other_score = detect_domain(text)
     active_score = len(set(tokenize(text)) & {_stem(k) for k in agent.get("keywords", []) if k})
-    if other_id and other_id != agent["id"] and other_score >= 3 and other_score >= active_score + 2:
+    if not sess.get("agent") and other_id and other_id != agent["id"] and other_score >= 3 and other_score >= active_score + 2:
         other = get_agent(other_id)
         return _result(agent, [
             text_msg(
@@ -2825,7 +2928,7 @@ def _agent_list_payload() -> Dict[str, Any]:
         "default": DEFAULT_AGENT,
         "storage": "redis" if _redis_available() else "memory",
         "config": {
-            "groq": bool(CONFIG_OVERRIDE.get("groqKey", "")),
+            "groq": bool(CONFIG_OVERRIDE.get("groqKey", "") or os.environ.get("NVIDIA_API_KEY")),
             "wagate": bool(CONFIG_OVERRIDE.get("wagateToken", "")),
             "uid": CONFIG_OVERRIDE.get("uid", ""),
             "webhookUrl": CONFIG_OVERRIDE.get("webhookUrl", ""),
@@ -2892,7 +2995,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             "service": "dam-whatsapp-agent",
             "active": active_agent()["id"],
             "agents": [a["id"] for a in all_agents()],
-            "groq": bool(CONFIG_OVERRIDE.get("groqKey", "")),
+            "groq": bool(CONFIG_OVERRIDE.get("groqKey", "") or os.environ.get("NVIDIA_API_KEY")),
             "wagate": bool(CONFIG_OVERRIDE.get("wagateToken", "")),
             "uid": CONFIG_OVERRIDE.get("uid", ""),
             "webhookUrl": CONFIG_OVERRIDE.get("webhookUrl", ""),
@@ -3110,6 +3213,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             incoming_device = _incoming_device_id(data)
             group_id = _group_identity(data)
             sender, msg_id, text, button = parse_incoming(data)
+            media = media_tools.extract_media(data) if sender else None
             if not _whatsapp_automation_enabled():
                 _safe_record_wagate_event(
                     event_scope,
@@ -3144,7 +3248,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                     "ignored": True,
                     "reason": "group_message",
                 })
-            if not sender or (not text and not button):
+            if not sender or (not text and not button and not media):
                 is_test = event_type.lower() == "webhook.test"
                 reason = (
                     "WaGate test event received"
@@ -3164,7 +3268,9 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 )
                 return respond(200, {"ok": True, "ignored": True})
             if not _claim_incoming(
-                event_scope, msg_id, sender, text, button,
+                event_scope, msg_id, sender,
+                # Keeps two different photos without captions from looking alike.
+                (text + (media["url"] or media["base64"][-64:])) if media else text, button,
                 extra_ids=_nested_message_ids(data),
             ):
                 _safe_record_wagate_event(
@@ -3180,6 +3286,9 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                     payloadPreview=preview,
                 )
                 return respond(200, {"ok": True, "duplicate": True})
+            media_result = None
+            if media and not _session(sender).get("opted_out"):
+                text, media_result = media_reply(sender, media)
             if not button:
                 button = button_from_text(sender, text)
             if (text or "").strip().lower() in STOP_WORDS:
@@ -3223,7 +3332,15 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                     "error": "" if delivered else (send_error or "WhatsApp send failed"),
                 })
             try:
-                result = build_reply(sender, text, button)
+                template = None
+                if not media_result and not button:
+                    template = route_message(sender, text)
+                result = media_result or build_reply(sender, text, button)
+                if template:
+                    result["replies"].append({
+                        "type": "template", "body": f"[template: {template['name']}]",
+                        "name": template["name"], "language": template["language"],
+                    })
                 delivery = deliver(
                     sender, result["replies"], device_id=incoming_device,
                     allow_lid_fallback=True,
@@ -3521,7 +3638,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 activate_user_config(uid_key, user)
                 return respond(200, {
                     "ok": True,
-                    "message": "Groq connected",
+                    "message": "AI key saved",
                     "session": _session_payload(uid_key, user, headers),
                 })
 

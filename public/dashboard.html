@@ -185,7 +185,7 @@
     <div>
       <div class="stats">
         <div class="stat ok"><strong id="wagateStatus">—</strong><span>WaGate</span></div>
-        <div class="stat ok"><strong id="groqStatus">—</strong><span>GroqCloud</span></div>
+        <div class="stat ok"><strong id="groqStatus">—</strong><span>AI model</span></div>
         <div class="stat ok"><strong id="mcpStatus">0</strong><span>MCP servers</span></div>
       </div>
       <div class="card" style="margin-top:16px;">
@@ -306,7 +306,7 @@
   <div class="overlay" id="waModal" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="waModalTitle">
       <div class="modal-head">
-        <div><h3 id="waModalTitle">WhatsApp Automation</h3><p>Configure WaGate delivery, your webhook and the Groq AI model.</p></div>
+        <div><h3 id="waModalTitle">WhatsApp Automation</h3><p>Configure WaGate delivery, your webhook and the AI model (NVIDIA or Groq).</p></div>
         <button class="modal-close" data-close="waModal" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
@@ -327,8 +327,8 @@
         </div>
         <div class="msg" id="waTestMsgModal"></div>
         <div class="msg" id="waMsg"></div>
-        <div class="field" style="margin-top:8px;"><label for="waGroqKey">Groq API key</label><input id="waGroqKey" placeholder="gsk_..." /></div>
-        <div class="field"><label for="waGroqModel">Groq model name</label><input id="waGroqModel" placeholder="meta-llama/llama-3.1-8b-instant" /></div>
+        <div class="field" style="margin-top:8px;"><label for="waGroqKey">NVIDIA or Groq API key</label><input id="waGroqKey" placeholder="nvapi-..." /></div>
+        <div class="field"><label for="waGroqModel">Model name</label><input id="waGroqModel" list="nvModels" placeholder="nvidia/nemotron-3.5-lightning-30b-a3b" /><datalist id="nvModels"><option value="nvidia/nemotron-3.5-lightning-30b-a3b">Fast replies</option><option value="nvidia/nemotron-3-ultra-550b-a55b">Stronger, slower</option><option value="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning">Multimodal</option></datalist></div>
         <button class="btn" id="waSaveGroq">Save AI model</button>
       </div>
       <div class="modal-foot"><button class="btn" data-close="waModal">Done</button></div>
