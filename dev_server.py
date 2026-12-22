@@ -54,7 +54,7 @@ class DevHandler(SimpleHTTPRequestHandler):
         return (
             raw == "/api"
             or raw.startswith(("/api/", "/hook/", "/oauth/", "/.well-known/"))
-            or raw in ("/", "/app", "/console", "/login", "/register")
+            or raw in ("/", "/app", "/console", "/login", "/profile", "/register")
             or bool(re.match(r"^/uid[a-z0-9]+/webhook/?", raw, re.IGNORECASE))
             or bool(re.match(r"^/[^/]+/mcp/?$", raw))
         )

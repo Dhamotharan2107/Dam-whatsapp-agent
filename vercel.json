@@ -30,6 +30,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/profile", "destination": "/profile.html" },
     { "source": "/", "destination": "/landing.html" },
     { "source": "/app", "destination": "/app.html" },
     { "source": "/builder", "destination": "/workflow-builder.html" },

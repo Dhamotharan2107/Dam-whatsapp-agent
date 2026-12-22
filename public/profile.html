@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DAM WhatsApp Agent — Profile</title>
+<style>
+:root{--bg:#f7faf9;--card:#fff;--ink:#0e1a24;--mute:#5a6a78;--line:#e3eaea;--g:#0f9d73;--g2:#0a7a59;--tint:#e9f7f1;--bad:#b42318;--sh:0 24px 50px -28px rgba(10,60,50,.45);color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1210;--card:#121b18;--ink:#e8f0ec;--mute:#93a99f;--line:#22302a;--g:#2cc593;--g2:#1fa57a;--tint:#14302a;--bad:#ff8a80;--sh:none;color-scheme:dark}}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 Inter,ui-sans-serif,system-ui,"Segoe UI",sans-serif}
+a{color:inherit}:focus-visible{outline:2px solid var(--g);outline-offset:3px}
+img{display:block;max-width:100%}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar,.wrap{max-width:960px;margin:0 auto;padding-inline:4vw}
+.bar{padding-block:12px;display:flex;align-items:center;gap:6px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;text-decoration:none;margin-right:auto}
+.logo i{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--g),var(--g2));color:#fff;display:grid;place-items:center;font-style:normal}
+.nl{font:inherit;font-size:15px;color:var(--mute);text-decoration:none;background:none;border:0;cursor:pointer;padding:8px 12px}.nl:hover{color:var(--ink)}
+.btn{display:inline-block;font:inherit;font-weight:600;font-size:15px;text-decoration:none;text-align:center;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 20px;cursor:pointer}
+.btn.p{background:var(--g);border-color:var(--g);color:#fff}.btn.w{width:100%}
+.view{display:none}.view.on{display:block}h1{font-size:clamp(32px,4.4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:0 0 12px}h2{font-size:clamp(24px,3vw,30px);letter-spacing:-.02em;line-height:1.2;margin:0 0 8px}h3{margin:0 0 6px;font-size:18px}
+.lead{font-size:19px;color:var(--mute);max-width:500px;margin:0}.muted{color:var(--mute)}
+.profile{max-width:720px;margin:48px auto;padding:32px 24px}
+.profile .card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:32px;margin-bottom:24px}
+.profile .card:last-child{margin-bottom:0}
+.profile .section{margin-bottom:32px}
+.profile .section:last-child{margin-bottom:0}
+.profile .section h3{color:var(--g);margin:0 0 16px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.profile .info-row{display:flex;align-items:center;gap:12;margin:8px 0}
+.profile .label{flex:1;font-size:14px;color:var(--mute);font-weight:600}
+.profile .value{font-size:15px}
+.profile .avatar{width:120px;height:120px;border-radius:50%;object-fit:cover;margin-bottom:16px;border:4px solid var(--line)}
+.profile .btn-group{display:flex;gap:12px;margin-top:24px}
+.profile .back-home{text-align:center;margin-top:48px}
+.profile .back-home a{color:var(--mute);text-decoration:none;font-size:14px}
+.profile .back-home a:hover{color:var(--g)}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <a class="logo" href="/"><i>D</i>DAM WhatsApp Agent</a>
+  <nav><a class="btn w" href="/">Back to Home</a></nav>
+</div></header>
+
+<div class="profile">
+  <div class="card">
+    <div class="avatar" style="background:linear-gradient(140deg,var(--g2),var(--g))"></div>
+    <h1 class="profile-name" id="profileName">Alice</h1>
+    <p class="profile-email" id="profileEmail">a@b.com</p>
+  </div>
+
+  <div class="card">
+    <div class="section">
+      <h3>Account Details</h3>
+      <div class="info-row"><span class="label">User ID</span><span class="value" id="profileUserId">uidA</span></div>
+      <div class="info-row"><span class="label">Email</span><span class="value" id="profileEmail2">a@b.com</span></div>
+      <div class="info-row"><span class="label">Phone</span><span class="value" id="profilePhone">+91 98765 43210</span></div>
+      <div class="info-row"><span class="label">Plan</span><span class="value" id="profilePlan">Free</span></div>
+      <div class="info-row"><span class="label">Workspace</span><span class="value" id="profileWorkspace">Alice</span></div>
+    </div>
+
+    <div class="section">
+      <h3>MCP Link</h3>
+      <p class="muted" id="profileMcpUrl">https://dam-whatsapp-agent.vercel.app/a@b.com/mcp</p>
+      <button class="btn w copy-mcp" onclick="navigator.clipboard?.writeText('https://dam-whatsapp-agent.vercel.app/a@b.com/mcp'); toast('MCP link copied')">Copy MCP Link</button>
+    </div>
+
+    <div class="section">
+      <h3>WhatsApp</h3>
+      <div class="info-row"><span class="label">Status</span><span class="value" id="profileWaStatus">Not configured</span></div>
+      <div class="info-row"><span class="label">WaGate URL</span><span class="value" id="profileWaUrl">—</span></div>
+    </div>
+
+    <div class="section">
+      <h3>AI Model</h3>
+      <div class="info-row"><span class="label">Model</span><span class="value" id="profileModel">nvidia/nemotron-3.5-lightning-30b-a3b</span></div>
+      <div class="info-row"><span class="label">Confirm</span><span class="value" id="profileConfirm">ask</span></div>
+    </div>
+
+    <div class="section">
+      <h3>Statistics</h3>
+      <div class="info-row"><span class="label">Questions</span><span class="value" id="profileQuestions">0</span></div>
+      <div class="info-row"><span class="label">Tool Calls</span><span class="value" id="profileToolCalls">0</span></div>
+      <div class="info-row"><span class="label">MCP Servers</span><span class="value" id="profileMcpCount">0</span></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin:0 0 16px">Recent Activity</h3>
+    <div id="profileActivity" class="muted" style="font-size:14px;min-height:80px">
+      No activity yet. Start a conversation or add tools to see activity here.
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="btn-group">
+      <a class="btn p" href="/console">Open Console</a>
+      <a class="btn w" href="/api/tenant/state">View State (JSON)</a>
+    </div>
+  </div>
+</div>
+
+<div class="back-home">
+  <a href="/">← Back to Home</a>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', async function() {
+  // Try to get session data
+  let session = null;
+  try { session = JSON.parse(localStorage.getItem('wa-auth-v2') || 'null'); } catch(e) {}
+  
+  if (session && session.uid) {
+    // Fetch profile data from API
+    try {
+      const r = await fetch('/api/tenant/state', {
+        headers: {
+          'X-User-Id': session.uid,
+          'X-Session-Token': session.token
+        }
+      });
+      if (r.ok) {
+        const data = await r.json();
+        const A = data.account, W = data.whatsapp, M = data.model, S = data.stats || {};
+        document.getElementById('profileName').textContent = A.name || session.name || 'there';
+        document.getElementById('profileEmail').textContent = A.email || session.email || '';
+        document.getElementById('profileUserId').textContent = session.uid;
+        document.getElementById('profileEmail2').textContent = A.email || session.email || '';
+        document.getElementById('profilePhone').textContent = A.phone || session.phone || '';
+        document.getElementById('profilePlan').textContent = data.plan || 'free';
+        document.getElementById('profileWorkspace').textContent = A.name || session.name || '';
+        document.getElementById('profileMcpUrl').textContent = data.mcpLink?.url || 'https://dam-whatsapp-agent.vercel.app/a@b.com/mcp';
+        document.getElementById('profileWaStatus').textContent = W.connected ? 'Connected' : 'Not configured';
+        document.getElementById('profileWaUrl').textContent = W.wagateUrl || '—';
+        document.getElementById('profileModel').textContent = M.model || '—';
+        document.getElementById('profileConfirm').textContent = M.confirm || '—';
+        document.getElementById('profileQuestions').textContent = S.questions || '0';
+        document.getElementById('profileToolCalls').textContent = S.toolCalls || '0';
+        document.getElementById('profileMcpCount').textContent = data.tools?.length || '0';
+      }
+    } catch(e) { console.log('Profile fetch error:', e); }
+  } else {
+    // Show placeholder data
+    document.getElementById('profileName').textContent = 'Visitor';
+    document.getElementById('profileEmail').textContent = '—';
+    document.getElementById('profileUserId').textContent = '—';
+    document.getElementById('profileEmail2').textContent = '—';
+    document.getElementById('profilePhone').textContent = '—';
+    document.getElementById('profilePlan').textContent = '—';
+    document.getElementById('profileWorkspace').textContent = '—';
+  }
+});
+</script>
+</body>
+</html>
