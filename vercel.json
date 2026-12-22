@@ -42,9 +42,9 @@
     { "source": "/register", "destination": "/login.html" },
     { "source": "/api/send-template", "destination": "/api/send_template" },
     { "source": "/hook/:tenant", "destination": "/api/index" },
-    { "source": "/oauth/:action", "destination": "/api/index" },
-    { "source": "/.well-known/oauth-protected-resource/:username/mcp", "destination": "/api/index" },
-    { "source": "/.well-known/oauth-authorization-server", "destination": "/api/index" },
+    { "source": "/oauth/:action", "destination": "/api/index?__orig_path=/oauth/:action" },
+    { "source": "/.well-known/oauth-protected-resource/:username/mcp", "destination": "/api/index?__orig_path=/.well-known/oauth-protected-resource/:username/mcp" },
+    { "source": "/.well-known/oauth-authorization-server", "destination": "/api/index?__orig_path=/.well-known/oauth-authorization-server" },
     { "source": "/:username/mcp", "destination": "/api/index?__orig_path=/:username/mcp" },
     { "source": "/:uid/webhook", "destination": "/api/webhook?uid=:uid" }
   ]
