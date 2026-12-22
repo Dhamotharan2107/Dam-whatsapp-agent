@@ -99,6 +99,33 @@ def _parse_body(body: bytes) -> Optional[Dict[str, Any]]:
     return data if isinstance(data, dict) else None
 
 
+def _parse_multipart_file(body: bytes, headers: Optional[Dict[str, str]]) -> Optional[Tuple[str, str, bytes]]:
+    """Return (filename, mime, bytes) for the first file part in a multipart body."""
+    ctype = core._header(headers, "content-type") or ""
+    if "multipart/form-data" not in ctype.lower():
+        return None
+    match = re.search(r'boundary="?([^";]+)"?', ctype, re.IGNORECASE)
+    if not match:
+        return None
+    try:
+        from email.parser import BytesParser
+        from email.policy import default as _email_policy
+
+        header_block = ("Content-Type: " + ctype + "\r\nMIME-Version: 1.0\r\n\r\n").encode("utf-8")
+        message = BytesParser(policy=_email_policy).parsebytes(header_block + (body or b""))
+        if not message.is_multipart():
+            return None
+        for part in message.iter_parts():
+            filename = part.get_filename()
+            if not filename:
+                continue
+            payload = part.get_payload(decode=True) or b""
+            return os.path.basename(filename), part.get_content_type() or "", payload
+    except Exception:
+        return None
+    return None
+
+
 def _slug(value: str, fallback: str = "source") -> str:
     slug = re.sub(r"[^a-z0-9]+", "_", str(value or "").strip().lower()).strip("_")
     return slug[:32] or fallback
@@ -2572,10 +2599,28 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         return _handle_upstream_oauth_callback(query)
     payload: Dict[str, Any] = {}
     if method == "POST":
-        parsed = _parse_body(body)
-        if parsed is None:
-            return _json_response(400, {"error": "invalid json"})
-        payload = parsed
+        ctype = core._header(headers, "content-type") or ""
+        if route_name == "knowledge" and "multipart/form-data" in ctype.lower():
+            uploaded = _parse_multipart_file(body, headers)
+            if uploaded is None:
+                return _json_response(400, {"ok": False, "error": "No file found in the upload."})
+            filename, mime, fbytes = uploaded
+            text, err = core._extract_document_text(filename, fbytes, mime)
+            if err:
+                return _json_response(400, {"ok": False, "error": err})
+            if not text or not text.strip():
+                return _json_response(400, {"ok": False, "error": "No text found in the uploaded file."})
+            base = os.path.splitext(os.path.basename(filename))[0].strip()
+            payload = {
+                "title": (base or "Uploaded document")[:200],
+                "text": text,
+                "source": filename.strip()[:200],
+            }
+        else:
+            parsed = _parse_body(body)
+            if parsed is None:
+                return _json_response(400, {"error": "invalid json"})
+            payload = parsed
     users = _users()
     uid, user = core._auth_user(payload, headers, users)
     if not uid or not user:

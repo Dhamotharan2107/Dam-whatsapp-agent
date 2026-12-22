@@ -185,7 +185,9 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 <section id="knowledge">
   <div class="eyebrow">Knowledge base</div><h1>Company knowledge</h1>
   <p class="sub">Paste policies, prices and procedures. The assistant retrieves the most relevant chunks when a question needs them.</p>
-  <div class="card"><div style="display:flex;gap:10px;align-items:center"><input id="kbTitle" placeholder="Title"><input id="kbText" placeholder="Paste text here (or upload a .txt/.md/.pdf via the server)"><button class="btn p" id="kbAdd">Add chunk</button></div>
+  <div class="card">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><input id="kbTitle" placeholder="Title"><input id="kbText" placeholder="Or paste text here"><button class="btn p" id="kbAdd">Add chunk</button></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px"><input type="file" id="kbFile" accept=".txt,.md,.markdown,.pdf"><button class="btn" id="kbUpload">Upload file</button><span class="sub">PDF, MD or TXT — text is extracted and chunked automatically.</span></div>
     <label for="kbSrc">Source</label><input id="kbSrc" placeholder="pasted / policy.txt / price-list.md">
     <div id="kbList"></div><div id="kbMsg" class="sub" style="margin-top:8px;color:var(--bad)"></div>
   </div>
@@ -330,6 +332,18 @@ $('#kbAdd').onclick=async()=>{
   const title=$('#kbTitle').value.trim(),text=$('#kbText').value.trim(),src=$('#kbSrc').value.trim()||'pasted';
   if(!title||!text)return toast('Title and text are required');
   const r=await act('/knowledge',{title,text,source:src},()=>{S.knowledge.push({id:'k'+Date.now(),title,text,source,chunkNo:0});renderKnowledge()});if(r){$('#kbTitle').value=$('#kbText').value='';toast('Added '+r.added+' chunk(s)')}}
+$('#kbUpload').onclick=async()=>{
+  const f=($('#kbFile').files||[])[0];
+  if(!f)return toast('Choose a file first');
+  if(demo)return toast('Preview mode: connect the server to upload');
+  const fd=new FormData();fd.append('file',f);
+  try{
+    const r=await fetch(API+'/knowledge',{method:'POST',headers:authHeaders(),body:fd});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.ok){$('#kbMsg').textContent=j.error||('Upload failed ('+r.status+')');return}
+    await load();$('#kbFile').value='';$('#kbMsg').textContent='';toast('Added '+j.added+' chunk(s) from '+f.name);
+  }catch(e){$('#kbMsg').textContent='Upload failed: '+e.message}
+}
 $('#kbSearch').onclick=async()=>{
   const q=$('#kbQ').value.trim();if(!q)return toast('Enter a query');
   try{const r=await api('/knowledge/search',{query:q});$('#kbResults').innerHTML=(r.chunks||[]).map(c=>`<div class="item"><div><b>${esc(c.title)}</b> <span class="tag n">score ${(c.score||0).toFixed(2)}</span><small>${esc(c.text||'').slice(0,200)}${c.text&&c.text.length>200?'…':''}</small></div></div>`).join('')||'<p class="sub">No matching chunks.</p>'}catch(e){$('#kbResults').textContent=e.message}}

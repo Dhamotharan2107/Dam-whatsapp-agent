@@ -1536,5 +1536,60 @@ class RegistrationAndContactTests(TenantBase):
         self.assertEqual(len(core._CONTACT_MEMORY), 6)
 
 
+class KnowledgeUploadTests(TenantBase):
+    """Uploads a .txt/.md/.pdf to /api/tenant/knowledge via multipart/form-data."""
+
+    @staticmethod
+    def _multipart(filename, mime, data, field="file"):
+        boundary = "----kbTestBoundary7f3a"
+        head = (f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'
+                f"Content-Type: {mime}\r\n\r\n").encode("utf-8")
+        body = head + data + f"\r\n--{boundary}--\r\n".encode("utf-8")
+        return body, f"multipart/form-data; boundary={boundary}"
+
+    def _upload(self, filename, mime, data):
+        body, ctype = self._multipart(filename, mime, data)
+        return self.call("POST", "/api/tenant/knowledge", raw=body,
+                         headers={**self.headers_a, "Content-Type": ctype})
+
+    def test_upload_txt_adds_chunks(self):
+        group_agent.save_tenant("uidA", group_agent.get_tenant("uidA"))
+        before = len(group_agent.get_tenant("uidA").get("knowledge") or [])
+        status, _, data = self._upload("prices.txt", "text/plain",
+                                      b"Widget costs Rs 100 each.\nBulk 10 for Rs 900.\n")
+        self.assertEqual(status, 200, data)
+        self.assertTrue(data.get("ok"))
+        self.assertGreaterEqual(data.get("added", 0), 1)
+        after = group_agent.get_tenant("uidA").get("knowledge") or []
+        self.assertEqual(len(after), before + data["added"])
+        texts = " ".join(str(c.get("text", "")) for c in after)
+        self.assertIn("Widget costs", texts)
+        sources = " ".join(str(c.get("source", "")) for c in after[len(group_agent.get_tenant("uidA").get("knowledge") or []) - data["added"]:])
+        self.assertIn("prices.txt", sources)
+
+    def test_upload_md_adds_chunks(self):
+        status, _, data = self._upload("policy.md", "text/markdown",
+                                      b"# Policy\nRefunds within 30 days.\n")
+        self.assertEqual(status, 200, data)
+        self.assertGreaterEqual(data.get("added", 0), 1)
+
+    def test_unsupported_type_rejected(self):
+        status, _, data = self._upload("evil.exe", "application/octet-stream", b"MZ\x90\x00")
+        self.assertEqual(status, 400)
+        self.assertFalse(data.get("ok"))
+        self.assertIn("Unsupported", data.get("error", ""))
+
+    def test_missing_file_rejected(self):
+        boundary = "----kbTestBoundary7f3a"
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nT\r\n--{boundary}--\r\n").encode()
+        status, _, data = self.call(
+            "POST", "/api/tenant/knowledge", raw=body,
+            headers={**self.headers_a, "Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        self.assertEqual(status, 400)
+        self.assertFalse(data.get("ok"))
+
+
 if __name__ == "__main__":
     unittest.main()
