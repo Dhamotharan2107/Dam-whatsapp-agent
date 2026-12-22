@@ -38,7 +38,6 @@
     { "source": "/dashboard", "destination": "/dashboard.html" },
     { "source": "/multi-mcp", "destination": "/mcp.html" },
     { "source": "/console", "destination": "/console.html" },
-    # Catch-all for console routes (e.g., /console/chat, /console/settings, etc.)
     { "source": "/console/:path*", "destination": "/console.html" },
     { "source": "/login", "destination": "/login.html" },
     { "source": "/register", "destination": "/login.html" },
