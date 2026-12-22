@@ -176,7 +176,7 @@ const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');setTim
 async function api(p,b){const r=await fetch(API+p,{method:b?'POST':'GET',headers:{'Content-Type':'application/json',...authHeaders()},body:b?JSON.stringify(b):undefined});
   const data=await r.json().catch(()=>({}));
   if(!r.ok){const e=new Error(data.error||'Request failed ('+r.status+')');Object.assign(e,data);throw e}return data}
-async function load(){try{S=await api('/state');demo=false}catch(e){demo=true}render()}
+async function load(){try{const st=await api('/state');if(!st||!st.account||!Array.isArray(st.tools)||!st.whatsapp||!st.model)throw new Error('Unexpected state response');S=st;demo=false}catch(e){demo=true}render()}
 async function act(p,b,local){try{const o=await api(p,b);demo=false;await load();const m=$('#toolMsg');if(m){m.textContent='';m.style.color=''}return o}
   catch(e){if(!demo&&!/fetch|Load failed|Network/i.test(e.message)){toast(e.message);const m=$('#toolMsg');if(m){m.style.color='';m.textContent=e.message}return null}demo=true;local&&local();render();return{ok:true}}}
 const empty=(a,b)=>`<div class="empty"><b>${a}</b>${b}</div>`;

@@ -109,6 +109,7 @@
     if (step === 'account') {
       return '<section class="auth-step" data-step="account">' +
         '<div class="auth-step-head"><span class="auth-step-icon">👤</span><div><h2>Create your account</h2><p>Step 1 of 3 — the details for your private workspace.</p></div></div>' +
+        field('authCompany', 'Company name', 'Your company') +
         field('authName', 'Full name', 'Your name') +
         field('authPhone', 'Phone number', '+91 98765 43210', 'tel') +
         field('authEmail', 'Email', 'you@example.com', 'email') +
@@ -224,8 +225,9 @@
       if (password !== val('#authConfirm')) { error('Passwords do not match'); setBusy(false); return; }
       if (password.length < 6) { error('Use at least 6 characters'); setBusy(false); return; }
       authPost('register', {
-        name: val('#authName'), phone: val('#authPhone'), email: val('#authEmail'),
-        password: password, confirmPassword: val('#authConfirm')
+        company: val('#authCompany'), name: val('#authName'), phone: val('#authPhone'), email: val('#authEmail'),
+        password: password, confirmPassword: val('#authConfirm'),
+        plan: new URLSearchParams(location.search).get('plan') === 'paid' ? 'paid' : 'open'
       }).then(function (data) {
         if (!data.ok) { error(data.error || 'Registration failed'); setBusy(false); return; }
         if (!data.session || !data.session.uid || !data.session.token) {
@@ -302,7 +304,7 @@
       logoutBtn.addEventListener('click', function () {
         clearSession();
         var landing = (location.pathname === '/console' || location.pathname.indexOf('dashboard.html') !== -1)
-          ? '/console' : 'index.html';
+          ? '/console' : '/';
         location.replace(landing);
       });
     }

@@ -1927,7 +1927,7 @@ def _state_payload(uid: str, user: Dict[str, Any], tenant: Dict[str, Any], heade
             "email": user.get("email") or "",
             "phone": user.get("phone") or "",
         },
-        "workspace": user.get("workspace") or username,
+        "workspace": user.get("company") or user.get("workspace") or username,
         "plan": user.get("plan") or "free",
         "allowStdio": _allow_stdio(),
         "whatsapp": {
@@ -3072,10 +3072,17 @@ def handle_route(method: str, path: str, query: Dict[str, List[str]], body: byte
     parts = [p for p in clean.split("/") if p]
     method = (method or "GET").upper()
 
-    if clean in ("/console", "/login", "/register"):
+    pages = {
+        "/": "landing.html",
+        "/app": "app.html",
+        "/console": "console.html",
+        "/login": "login.html",
+        "/register": "login.html",
+    }
+    if clean in pages:
         if method != "GET":
             return _json_response(405, {"error": "method_not_allowed"})
-        filename = "login.html" if clean in ("/login", "/register") else "console.html"
+        filename = pages[clean]
         page_path = os.path.join(os.path.dirname(os.path.abspath(core.__file__)), "public", filename)
         try:
             with open(page_path, encoding="utf-8") as handle:

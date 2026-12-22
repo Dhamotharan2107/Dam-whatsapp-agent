@@ -1259,6 +1259,7 @@ def _session_payload(uid: str, user: Dict[str, Any], headers: Optional[Dict[str,
         "uid": uid,
         "token": user.get("sessionToken", ""),
         "name": user.get("name", ""),
+        "company": user.get("company", ""),
         "email": user.get("email", ""),
         "phone": user.get("phone", ""),
         "webhookUrl": user.get("webhookUrl") or _webhook_url(uid, headers),
@@ -2902,6 +2903,150 @@ def _reply_preview(replies: Optional[List[Dict[str, Any]]]) -> str:
 
 
 # --------------------------------------------------------------------------
+# Contact form messages (public submit, admin-only listing)
+# --------------------------------------------------------------------------
+
+_CONTACT_STATE_KEY = "contact_messages"
+_CONTACT_MEMORY: List[Dict[str, Any]] = []
+_CONTACT_LOCK = threading.Lock()
+_CONTACT_KEEP = 1000
+_CONTACT_RATE_LIMIT = 5
+_CONTACT_RATE_WINDOW = 3600
+_CONTACT_FIELD_LIMITS = {
+    "name": 120,
+    "company": 160,
+    "phone": 40,
+    "email": 254,
+    "topic": 60,
+    "message": 4000,
+}
+
+
+def _client_ip(headers: Optional[Dict[str, str]]) -> str:
+    forwarded = _header(headers, "x-forwarded-for").split(",")[0].strip()
+    if forwarded:
+        return forwarded[:64]
+    for key in ("x-real-ip", "cf-connecting-ip", "true-client-ip"):
+        value = _header(headers, key).strip()
+        if value:
+            return value[:64]
+    return "unknown"
+
+
+def _admin_emails() -> List[str]:
+    raw = os.environ.get("ADMIN_EMAIL", "")
+    return [item.strip().lower() for item in re.split(r"[,;\s]+", raw) if item.strip()]
+
+
+def _is_admin_user(user: Optional[Dict[str, Any]]) -> bool:
+    if not isinstance(user, dict):
+        return False
+    admins = _admin_emails()
+    email = str(user.get("email") or "").strip().lower()
+    return bool(admins and email and email in admins)
+
+
+def _load_contact_messages() -> List[Dict[str, Any]]:
+    raw = _db_load_state(_CONTACT_STATE_KEY)
+    if isinstance(raw, dict):
+        raw = raw.get("messages")
+    if not isinstance(raw, list):
+        raw = list(_CONTACT_MEMORY)
+    messages = [item for item in raw if isinstance(item, dict)]
+    return messages[-_CONTACT_KEEP:]
+
+
+def _save_contact_messages(messages: List[Dict[str, Any]]) -> None:
+    kept = [item for item in messages if isinstance(item, dict)][-_CONTACT_KEEP:]
+    _CONTACT_MEMORY[:] = kept
+    _db_save_state(_CONTACT_STATE_KEY, kept)
+
+
+def _validate_contact_payload(payload: Dict[str, Any]) -> Tuple[Optional[Dict[str, str]], str]:
+    fields: Dict[str, str] = {}
+    for name, max_len in _CONTACT_FIELD_LIMITS.items():
+        raw = payload.get(name)
+        value = str(raw if raw is not None else "").strip()
+        if len(value) > max_len:
+            return None, f"{name} is too long"
+        fields[name] = value
+    if not fields["name"]:
+        return None, "name is required"
+    if not fields["message"]:
+        return None, "message is required"
+    if not fields["phone"] and not fields["email"]:
+        return None, "phone or email is required"
+    if fields["email"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", fields["email"]):
+        return None, "email is invalid"
+    if not fields["topic"]:
+        fields["topic"] = "general"
+    return fields, ""
+
+
+def _send_admin_notification(record: Dict[str, Any]) -> bool:
+    recipients = _admin_emails()
+    if not recipients:
+        return False
+    subject = "New contact message from " + str(record.get("name") or "")[:80]
+    body = "\n".join([
+        "New contact message",
+        f"Name: {record.get('name', '')}",
+        f"Company: {record.get('company', '')}",
+        f"Phone: {record.get('phone', '')}",
+        f"Email: {record.get('email', '')}",
+        f"Topic: {record.get('topic', '')}",
+        "",
+        str(record.get("message", "")),
+    ])
+    try:
+        resend_key = os.environ.get("RESEND_API_KEY", "").strip()
+        if resend_key:
+            sender = os.environ.get("MAIL_FROM") or os.environ.get("SMTP_FROM") or "DAM WhatsApp Agent <onboarding@resend.dev>"
+            response = requests.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+                json={"from": sender, "to": recipients, "subject": subject, "text": body},
+                timeout=8,
+            )
+            return 200 <= int(getattr(response, "status_code", 0) or 0) < 300
+        host = os.environ.get("SMTP_HOST", "").strip()
+        if host:
+            import smtplib
+            import ssl
+            from email.message import EmailMessage
+
+            message = EmailMessage()
+            message["Subject"] = subject
+            message["From"] = os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER") or recipients[0]
+            message["To"] = ", ".join(recipients)
+            message.set_content(body)
+            port = int(os.environ.get("SMTP_PORT") or 587)
+            context = ssl.create_default_context()
+            if port == 465:
+                with smtplib.SMTP_SSL(host, port, timeout=8, context=context) as smtp:
+                    user = os.environ.get("SMTP_USER", "").strip()
+                    password = os.environ.get("SMTP_PASS", "")
+                    if user:
+                        smtp.login(user, password)
+                    smtp.send_message(message)
+            else:
+                with smtplib.SMTP(host, port, timeout=8) as smtp:
+                    smtp.ehlo()
+                    if os.environ.get("SMTP_TLS", "1").strip().lower() not in ("0", "false", "no"):
+                        smtp.starttls(context=context)
+                        smtp.ehlo()
+                    user = os.environ.get("SMTP_USER", "").strip()
+                    password = os.environ.get("SMTP_PASS", "")
+                    if user:
+                        smtp.login(user, password)
+                    smtp.send_message(message)
+            return True
+    except Exception as exc:
+        print("Admin contact notification failed:", type(exc).__name__)
+    return False
+
+
+# --------------------------------------------------------------------------
 # HTTP routing (shared by Vercel handlers and dev_server.py)
 # --------------------------------------------------------------------------
 
@@ -2995,6 +3140,59 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
             ):
                 return respond(401, {"ok": False, "error": "invalid session"})
             activate_user_config(key, user)
+
+    # ---------------- public contact form + admin listing ----------------
+    if path == "/api/contact":
+        if method != "POST":
+            return respond(405, {"ok": False, "error": "method not allowed"})
+        try:
+            payload = json.loads(body.decode("utf-8") or "{}")
+        except Exception:
+            return respond(400, {"ok": False, "error": "invalid json"})
+        if not isinstance(payload, dict):
+            return respond(400, {"ok": False, "error": "invalid json"})
+        fields, error = _validate_contact_payload(payload)
+        if error:
+            return respond(400, {"ok": False, "error": error})
+        ip = _client_ip(headers)
+        now = time.time()
+        with _CONTACT_LOCK:
+            messages = _load_contact_messages()
+            recent = [
+                item for item in messages
+                if str(item.get("ip") or "") == ip
+                and now - float(item.get("createdAt") or 0) < _CONTACT_RATE_WINDOW
+            ]
+            if len(recent) >= _CONTACT_RATE_LIMIT:
+                return respond(429, {"ok": False, "error": "Too many messages. Please try again later."})
+            record = {
+                "id": "msg_" + secrets.token_hex(8),
+                "createdAt": now,
+                "ip": ip,
+                **fields,
+            }
+            messages.append(record)
+            _save_contact_messages(messages)
+        if _admin_emails():
+            _send_admin_notification(record)
+        return respond(200, {"ok": True})
+
+    if path in ("/api/contact/messages", "/api/admin/messages", "/api/admin/contact"):
+        if method != "GET":
+            return respond(405, {"ok": False, "error": "method not allowed"})
+        _, admin_user = _auth_user({}, headers, _load_users())
+        if not admin_user:
+            return respond(401, {"ok": False, "error": "invalid session"})
+        if not _is_admin_user(admin_user):
+            return respond(403, {"ok": False, "error": "admin only"})
+        try:
+            limit = int((query.get("limit") or ["200"])[0])
+        except (TypeError, ValueError):
+            limit = 200
+        limit = max(1, min(limit, 500))
+        messages = _load_contact_messages()
+        ordered = sorted(messages, key=lambda item: float(item.get("createdAt") or 0), reverse=True)[:limit]
+        return respond(200, {"ok": True, "messages": ordered})
 
     # ---------------- health ----------------
     if segment in ("", "api", "index", "health"):
@@ -3533,6 +3731,16 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 email = str(payload.get("email") or "").strip().lower()
                 password = str(payload.get("password") or "")
                 confirm = str(payload.get("confirmPassword") or payload.get("confirm_password") or "")
+                company = str(payload.get("company") or "").strip()[:160]
+                plan = str(payload.get("plan") or "open").strip().lower()
+                phone = str(payload.get("phone") or "").strip()[:40]
+                if not company:
+                    return respond(400, {"ok": False, "error": "company is required"})
+                if plan not in ("open", "paid"):
+                    return respond(400, {"ok": False, "error": "plan must be open or paid"})
+                phone_digits = re.sub(r"\D", "", phone)
+                if len(phone_digits) < 8 or len(phone_digits) > 15:
+                    return respond(400, {"ok": False, "error": "phone number must have 8 to 15 digits"})
                 if not email and not payload.get("username"):
                     return respond(400, {"ok": False, "error": "email or username is required"})
                 if email:
@@ -3551,7 +3759,9 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                     "uid": uid,
                     "username": str(payload.get("username") or email).strip().lower(),
                     "name": str(payload.get("name") or "").strip()[:80],
-                    "phone": str(payload.get("phone") or "").strip()[:40],
+                    "company": company,
+                    "plan": plan,
+                    "phone": phone,
                     "email": email,
                     "passwordSalt": salt,
                     "passwordHash": digest,

@@ -1395,5 +1395,146 @@ class UpstreamOAuthTests(TenantBase):
         self.assertGreater(stored["oauthExpiresAt"], time.time() + 7000)
 
 
+class RegistrationAndContactTests(TenantBase):
+    def setUp(self):
+        super().setUp()
+        core._CONTACT_MEMORY.clear()
+        self._clean_env = mock.patch.dict(os.environ, {"ADMIN_EMAIL": "", "SMTP_HOST": "", "RESEND_API_KEY": ""}, clear=False)
+        self._clean_env.start()
+        self.addCleanup(self._clean_env.stop)
+
+    def _register_payload(self, **overrides):
+        payload = {
+            "action": "register",
+            "company": "Acme Traders",
+            "plan": "paid",
+            "name": "Asha Rao",
+            "phone": "+91 98765 43210",
+            "email": "asha@example.com",
+            "password": "strongpass1",
+            "confirmPassword": "strongpass1",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_register_requires_company_valid_plan_and_phone_length(self):
+        with mock.patch.object(core, "activate_user_config", lambda *a, **k: None):
+            cases = [
+                (self._register_payload(company=""), "company"),
+                (self._register_payload(company="   "), "company"),
+                (self._register_payload(plan="gold"), "plan"),
+                (self._register_payload(phone="1234567"), "phone"),
+                (self._register_payload(phone="1234567890123456"), "phone"),
+            ]
+            for payload, needle in cases:
+                status, _, data = self.call("POST", "/api/auth/register", payload)
+                self.assertEqual(status, 400, (payload, data))
+                self.assertIn(needle, data["error"].lower())
+                self.assertFalse(any(u.get("email") == "asha@example.com" for u in self.users.values()))
+
+    def test_register_saves_company_plan_and_uses_company_as_workspace(self):
+        with mock.patch.object(core, "activate_user_config", lambda *a, **k: None):
+            status, _, data = self.call("POST", "/api/auth/register", self._register_payload())
+        self.assertEqual(status, 200, data)
+        session = data["session"]
+        self.assertEqual(session["company"], "Acme Traders")
+        user = next(u for u in self.users.values() if u.get("email") == "asha@example.com")
+        self.assertEqual(user["company"], "Acme Traders")
+        self.assertEqual(user["plan"], "paid")
+        headers = {"X-User-Id": session["uid"], "X-Session-Token": session["token"]}
+        status, _, state = self.call("GET", "/api/tenant/state", headers=headers)
+        self.assertEqual(status, 200, state)
+        self.assertEqual(state["workspace"], "Acme Traders")
+        self.assertEqual(state["plan"], "paid")
+
+    def test_landing_and_app_pages_are_served(self):
+        status, headers, landing = self.call("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", headers["Content-Type"])
+        self.assertIn("Turn WhatsApp into your team", landing)
+        status, headers, app_page = self.call("GET", "/app")
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", headers["Content-Type"])
+        self.assertIn("smartest", app_page.lower())
+        self.assertNotEqual(landing, app_page)
+
+    def _contact_payload(self, **overrides):
+        payload = {
+            "name": "Ravi Kumar",
+            "company": "Ravi Stores",
+            "phone": "+91 90000 00001",
+            "email": "ravi@example.com",
+            "topic": "paid",
+            "message": "Please help us connect our WhatsApp number.",
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_contact_validation_rejects_missing_and_overlong_fields(self):
+        bad = [
+            self._contact_payload(name=""),
+            self._contact_payload(message="   "),
+            self._contact_payload(phone="", email=""),
+            self._contact_payload(email="not-an-email"),
+            self._contact_payload(name="x" * 121),
+            self._contact_payload(message="x" * 4001),
+        ]
+        for payload in bad:
+            status, _, data = self.call("POST", "/api/contact", payload, headers={"X-Forwarded-For": "198.51.100.1"})
+            self.assertEqual(status, 400, (payload, data))
+            self.assertFalse(data["ok"])
+        self.assertEqual(core._CONTACT_MEMORY, [])
+
+    def test_contact_saves_message_admin_lists_and_notifies(self):
+        with mock.patch.dict(os.environ, {"ADMIN_EMAIL": "a@example.com"}, clear=False), \
+                mock.patch.object(core, "_send_admin_notification", return_value=True) as notify:
+            status, _, data = self.call(
+                "POST", "/api/contact", self._contact_payload(),
+                headers={"X-Forwarded-For": "203.0.113.10"},
+            )
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data, {"ok": True})
+            notify.assert_called_once()
+            notified = notify.call_args.args[0]
+            self.assertEqual(notified["message"], "Please help us connect our WhatsApp number.")
+
+            status, _, unauth = self.call("GET", "/api/contact/messages")
+            self.assertEqual(status, 401)
+            self.assertFalse(unauth["ok"])
+            status, _, forbidden = self.call("GET", "/api/contact/messages", headers=self.headers_b)
+            self.assertEqual(status, 403)
+            self.assertFalse(forbidden["ok"])
+            status, _, listed = self.call("GET", "/api/contact/messages", headers=self.headers_a)
+        self.assertEqual(status, 200, listed)
+        self.assertEqual(len(listed["messages"]), 1)
+        message = listed["messages"][0]
+        self.assertEqual(message["name"], "Ravi Kumar")
+        self.assertEqual(message["company"], "Ravi Stores")
+        self.assertEqual(message["topic"], "paid")
+        self.assertEqual(message["message"], "Please help us connect our WhatsApp number.")
+        self.assertEqual(message["ip"], "203.0.113.10")
+
+    def test_contact_rate_limit_is_five_per_hour_per_ip(self):
+        ip = "203.0.113.77"
+        for index in range(5):
+            status, _, data = self.call(
+                "POST", "/api/contact", self._contact_payload(name=f"User {index}", email=f"u{index}@example.com"),
+                headers={"X-Forwarded-For": ip},
+            )
+            self.assertEqual(status, 200, (index, data))
+        status, _, limited = self.call(
+            "POST", "/api/contact", self._contact_payload(name="Sixth", email="six@example.com"),
+            headers={"X-Forwarded-For": ip},
+        )
+        self.assertEqual(status, 429)
+        self.assertFalse(limited["ok"])
+        status, _, other = self.call(
+            "POST", "/api/contact", self._contact_payload(name="Other IP", email="other@example.com"),
+            headers={"X-Forwarded-For": "203.0.113.88"},
+        )
+        self.assertEqual(status, 200, other)
+        self.assertEqual(len(core._CONTACT_MEMORY), 6)
+
+
 if __name__ == "__main__":
     unittest.main()
