@@ -240,40 +240,146 @@ def _run_async(coro):
         return pool.submit(asyncio.run, coro).result()
 
 
+def _sse_json_messages(text: str) -> List[Any]:
+    """Extract JSON-RPC messages from a text/event-stream body."""
+    messages: List[Any] = []
+    data_lines: List[str] = []
+    for line in text.splitlines() + [""]:
+        if not line.strip():
+            if data_lines:
+                raw = "\n".join(data_lines).strip()
+                data_lines = []
+                if raw and raw != "[DONE]":
+                    try:
+                        messages.append(json.loads(raw))
+                    except Exception:
+                        pass
+            continue
+        if line.startswith("data:"):
+            data_lines.append(line[5:].lstrip())
+    return messages
+
+
+def _direct_mcp_rpc(url: str, headers: Dict[str, str], session_id: str,
+                    payload: Dict[str, Any], expect_response: bool = True) -> Tuple[Any, str]:
+    """Minimal Streamable-HTTP JSON-RPC fallback (used if the SDK transport fails)."""
+    request_headers = dict(headers)
+    request_headers.setdefault("Content-Type", "application/json")
+    request_headers.setdefault("Accept", "application/json, text/event-stream")
+    if session_id:
+        request_headers["Mcp-Session-Id"] = session_id
+    status, resp_headers, body = security.safe_request(
+        "POST", url, headers=request_headers, json_body=payload, timeout=DEFAULT_TIMEOUT + 3,
+    )
+    lower_headers = {str(k).lower(): str(v) for k, v in (resp_headers or {}).items()}
+    new_session = lower_headers.get("mcp-session-id") or session_id
+    if status >= 400:
+        detail = body.decode("utf-8", errors="replace")[:200] if isinstance(body, bytes) else str(body)[:200]
+        raise RuntimeError(f"MCP HTTP {status}: {detail}")
+    if not expect_response or status == 202 or not body:
+        return None, new_session
+    text = body.decode("utf-8", errors="replace") if isinstance(body, bytes) else str(body)
+    content_type = lower_headers.get("content-type", "").lower()
+    request_id = payload.get("id")
+    messages: List[Any]
+    if "text/event-stream" in content_type or text.lstrip().startswith(("event:", "data:")):
+        messages = _sse_json_messages(text)
+    else:
+        try:
+            parsed = json.loads(text)
+            messages = parsed if isinstance(parsed, list) else [parsed]
+        except Exception:
+            raise RuntimeError(f"MCP returned non-JSON response: {text[:200]}")
+    for message in messages:
+        if isinstance(message, dict) and message.get("id") == request_id:
+            if message.get("error"):
+                err = message.get("error") or {}
+                raise RuntimeError(str(err.get("message") if isinstance(err, dict) else err))
+            return message.get("result") or {}, new_session
+    if messages and isinstance(messages[0], dict) and "result" in messages[0]:
+        return messages[0].get("result") or {}, new_session
+    raise RuntimeError("MCP response did not contain the requested JSON-RPC result")
+
+
+def _direct_mcp_session(url: str, headers: Dict[str, str], callback):
+    """Initialize a direct Streamable-HTTP MCP session and run callback(session_id, rpc)."""
+    session_id = ""
+    init, session_id = _direct_mcp_rpc(url, headers, session_id, {
+        "jsonrpc": "2.0", "id": 1, "method": "initialize",
+        "params": {
+            "protocolVersion": "2025-03-26",
+            "capabilities": {},
+            "clientInfo": {"name": "dam-whatsapp-agent", "version": "1.0"},
+        },
+    })
+    version = ""
+    if isinstance(init, dict):
+        version = str(init.get("protocolVersion") or "")
+    if version:
+        headers = {**headers, "MCP-Protocol-Version": version}
+    _direct_mcp_rpc(url, headers, session_id, {
+        "jsonrpc": "2.0", "method": "notifications/initialized",
+    }, expect_response=False)
+    return callback(session_id, lambda payload: _direct_mcp_rpc(url, headers, session_id, payload)[0])
+
+
+def _direct_mcp_list_tools(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
+    headers = _mcp_auth_headers(str(spec.get("auth") or "none").lower(), str(spec.get("authValue") or ""))
+    result = _direct_mcp_session(str(spec.get("url") or "").strip(), headers,
+                                 lambda _sid, rpc: rpc({
+                                     "jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {},
+                                 }))
+    return _normalise_mcp_tools(result.get("tools") if isinstance(result, dict) else result)
+
+
+def _normalise_mcp_tools(raw_tools: Any) -> List[Dict[str, Any]]:
+    out: List[Dict[str, Any]] = []
+    for tool in raw_tools or []:
+        if hasattr(tool, "model_dump"):
+            data = tool.model_dump(by_alias=True, exclude_none=True)
+        elif isinstance(tool, dict):
+            data = tool
+        else:
+            data = {
+                "name": getattr(tool, "name", ""),
+                "description": getattr(tool, "description", "") or "",
+                "inputSchema": getattr(tool, "inputSchema", None) or {"type": "object", "properties": {}},
+            }
+        name = str(data.get("name") or "").strip()
+        if not name:
+            continue
+        schema = data.get("inputSchema") or data.get("input_schema") or {"type": "object", "properties": {}}
+        annotations = data.get("annotations") or {}
+        if hasattr(annotations, "model_dump"):
+            annotations = annotations.model_dump()
+        out.append({
+            "name": name,
+            "description": str(data.get("description") or "").strip(),
+            "inputSchema": schema if isinstance(schema, dict) else {"type": "object", "properties": {}},
+            "readOnlyHint": bool(annotations.get("readOnlyHint")) if isinstance(annotations, dict) else False,
+        })
+    return out
+
+
 def mcp_list_tools(spec: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Connect with the official SDK, initialise, and return list_tools()."""
 
     async def callback(session):
         result = await session.list_tools()
-        raw_tools = getattr(result, "tools", None) or []
-        out = []
-        for tool in raw_tools:
-            if hasattr(tool, "model_dump"):
-                data = tool.model_dump(by_alias=True, exclude_none=True)
-            elif isinstance(tool, dict):
-                data = tool
-            else:
-                data = {
-                    "name": getattr(tool, "name", ""),
-                    "description": getattr(tool, "description", "") or "",
-                    "inputSchema": getattr(tool, "inputSchema", None) or {"type": "object", "properties": {}},
-                }
-            name = str(data.get("name") or "").strip()
-            if not name:
-                continue
-            schema = data.get("inputSchema") or data.get("input_schema") or {"type": "object", "properties": {}}
-            annotations = data.get("annotations") or {}
-            if hasattr(annotations, "model_dump"):
-                annotations = annotations.model_dump()
-            out.append({
-                "name": name,
-                "description": str(data.get("description") or "").strip(),
-                "inputSchema": schema if isinstance(schema, dict) else {"type": "object", "properties": {}},
-                "readOnlyHint": bool(annotations.get("readOnlyHint")) if isinstance(annotations, dict) else False,
-            })
-        return out
+        return _normalise_mcp_tools(getattr(result, "tools", None) or [])
 
-    return _run_async(_with_mcp_session(spec, callback))
+    transport = str(spec.get("transport") or "http").strip().lower()
+    try:
+        return _run_async(_with_mcp_session(spec, callback))
+    except Exception as exc:
+        if transport not in ("http", "streamable-http", "streamable_http"):
+            raise
+        try:
+            return _direct_mcp_list_tools(spec)
+        except Exception as fallback_exc:
+            raise RuntimeError(
+                f"{str(exc)[:180]} (direct HTTP fallback: {str(fallback_exc)[:180]})"
+            ) from fallback_exc
 
 
 def mcp_call_tool(spec: Dict[str, Any], name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
@@ -309,7 +415,37 @@ def mcp_call_tool(spec: Dict[str, Any], name: str, arguments: Dict[str, Any]) ->
             "text": truncate_result(text),
         }
 
-    return _run_async(_with_mcp_session(spec, callback))
+    transport = str(spec.get("transport") or "http").strip().lower()
+    try:
+        return _run_async(_with_mcp_session(spec, callback))
+    except Exception as exc:
+        if transport not in ("http", "streamable-http", "streamable_http"):
+            raise
+        try:
+            headers = _mcp_auth_headers(str(spec.get("auth") or "none").lower(), str(spec.get("authValue") or ""))
+            result = _direct_mcp_session(str(spec.get("url") or "").strip(), headers,
+                                         lambda _sid, rpc: rpc({
+                                             "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                                             "params": {"name": name, "arguments": arguments or {}},
+                                         }))
+            data = result if isinstance(result, dict) else {}
+            parts: List[str] = []
+            for item in data.get("content") or []:
+                if isinstance(item, dict):
+                    if item.get("type") == "text" and item.get("text") is not None:
+                        parts.append(str(item.get("text")))
+                    else:
+                        parts.append(json.dumps(item, ensure_ascii=False))
+                else:
+                    parts.append(str(item))
+            structured = data.get("structuredContent")
+            if not parts and structured is not None:
+                parts.append(json.dumps(structured, ensure_ascii=False))
+            return {"ok": not bool(data.get("isError")), "text": truncate_result("\n".join(parts).strip() or "(empty result)")}
+        except Exception as fallback_exc:
+            raise RuntimeError(
+                f"{str(exc)[:180]} (direct HTTP fallback: {str(fallback_exc)[:180]})"
+            ) from fallback_exc
 
 
 # ---------------------------------------------------------------------------

@@ -113,7 +113,7 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
       <div id="restBox" hidden><label for="tEps">Endpoints (JSON). Use {name} in the path for inputs.</label><textarea id="tEps" spellcheck="false">[{"name":"get_collection","method":"GET","path":"/collection?date={date}","description":"Donations collected on a date","params":{"date":"string, YYYY-MM-DD"}}]</textarea></div>
       <div id="cmdBox" hidden><label for="tCmd">Local command</label><input id="tCmd" placeholder="npx -y @modelcontextprotocol/server-filesystem /data"><p class="sub" id="cmdNote" style="font-size:12px;margin-top:6px"></p></div>
       <label class="sw" style="margin-top:16px"><input type="checkbox" id="tRead" checked> Read only. Tools that change data stay off.</label>
-      <div style="display:flex;gap:10px;margin-top:18px"><button class="btn p" id="addTool" style="flex:1">Add connection</button><button class="btn" id="clr">Clear form</button></div></div>
+      <div style="display:flex;gap:10px;margin-top:18px"><button class="btn p" id="addTool" style="flex:1">Add connection</button><button class="btn" id="clr">Clear form</button></div><div id="toolMsg" class="sub" style="margin-top:10px;color:var(--bad);overflow-wrap:anywhere"></div></div>
     <div class="card"><div style="display:flex;justify-content:space-between"><div><h2>All MCP servers</h2><p class="sub" style="margin:2px 0 0">Every connection saved to your account.</p></div><button class="btn s" id="refresh">Refresh</button></div><div id="toolList" style="margin-top:10px"></div></div>
   </div>
 </section>
@@ -176,8 +176,8 @@ const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');setTim
 async function api(p,b){const r=await fetch(API+p,{method:b?'POST':'GET',headers:{'Content-Type':'application/json',...authHeaders()},body:b?JSON.stringify(b):undefined});
   if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'Request failed ('+r.status+')');return r.json()}
 async function load(){try{S=await api('/state');demo=false}catch(e){demo=true}render()}
-async function act(p,b,local){try{const o=await api(p,b);demo=false;await load();return o}
-  catch(e){if(!demo&&!/fetch|Load failed|Network/i.test(e.message)){toast(e.message);return null}demo=true;local&&local();render();return{ok:true}}}
+async function act(p,b,local){try{const o=await api(p,b);demo=false;await load();const m=$('#toolMsg');if(m)m.textContent='';return o}
+  catch(e){if(!demo&&!/fetch|Load failed|Network/i.test(e.message)){toast(e.message);const m=$('#toolMsg');if(m)m.textContent=e.message;return null}demo=true;local&&local();render();return{ok:true}}}
 const empty=(a,b)=>`<div class="empty"><b>${a}</b>${b}</div>`;
 
 function show(id){document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));
@@ -217,7 +217,7 @@ document.addEventListener('click',async e=>{
   const rv=e.target.closest('[data-rv]');if(rv)return act('/link/revoke',{id:rv.dataset.rv},()=>S.mcpLink.clients=S.mcpLink.clients.filter(c=>c.id!==rv.dataset.rv));
   const rn=e.target.closest('[data-rn]');if(rn)return act('/allowed',{action:'remove',number:rn.dataset.rn},()=>S.privateChat.numbers=S.privateChat.numbers.filter(n=>n.number!==rn.dataset.rn));
   const d=e.target.closest('[data-del]');if(d){const i=+d.dataset.del;return act('/tools/delete',{id:S.tools[i].id},()=>S.tools.splice(i,1))}
-  const t=e.target.closest('[data-test]');if(t){const x=S.tools[+t.dataset.test];try{const r=await api('/tools/test',{id:x.id});toast(r.toolCount+' tools found');load()}catch(err){toast(demo?'Preview mode: connect the server to test':err.message)}}});
+  const t=e.target.closest('[data-test]');if(t){const x=S.tools[+t.dataset.test];try{const r=await api('/tools/test',{id:x.id});toast(r.toolCount+' tools found');const m=$('#toolMsg');if(m)m.textContent='';load()}catch(err){const msg=demo?'Preview mode: connect the server to test':err.message;toast(msg);const m=$('#toolMsg');if(m)m.textContent=msg}}});
 const saveAllow=()=>{const b={enabled:$('#pOn').checked,limitGroups:$('#pGrp').checked};act('/allowed/settings',b,()=>Object.assign(S.privateChat,b))};
 document.addEventListener('change',e=>{const d=e.target.dataset;
   if(e.target.id==='pOn'||e.target.id==='pGrp')return saveAllow();
