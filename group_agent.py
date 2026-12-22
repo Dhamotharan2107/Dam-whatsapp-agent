@@ -1957,7 +1957,7 @@ def _state_payload(uid: str, user: Dict[str, Any], tenant: Dict[str, Any], heade
             "toolCalls": int((tenant.get("stats") or {}).get("toolCalls") or 0),
         },
         "mcpLink": {
-            "url": f"{base}/{username}/mcp",
+            "url": f"{base}/{tenant.get("uid", "uid0001")}/mcp",
             "clients": clients,
             "wa": {
                 "enabled": bool(wa_link.get("enabled")),

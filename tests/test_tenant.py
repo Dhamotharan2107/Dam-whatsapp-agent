@@ -247,7 +247,7 @@ class TenantIsolationTests(TenantBase):
         self.assertEqual(state_a["account"]["uid"], "uidA")
         self.assertEqual(state_a["workspace"], "alice")
         self.assertIn("/hook/uidA", state_a["whatsapp"]["webhookUrl"])
-        self.assertIn("/alice/mcp", state_a["mcpLink"]["url"])
+        self.assertIn("/uidA/mcp", state_a["mcpLink"]["url"])
         self.assertTrue(state_a["model"]["hasKey"])
         self.assertEqual(state_a["model"]["prompt"], "Alice instructions")
         self.assertEqual(state_a["model"]["perPerson"], 3)

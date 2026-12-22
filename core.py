@@ -3757,7 +3757,7 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
                 salt, digest = _hash_password(password) if password else ("", "")
                 user: Dict[str, Any] = {
                     "uid": uid,
-                    "username": str(payload.get("username") or email).strip().lower(),
+                    "username": str(payload.get("username") or (str(payload.get("name") or "user").split()[0].lower() if payload.get("name") else "user")).strip().lower(),
                     "name": str(payload.get("name") or "").strip()[:80],
                     "company": company,
                     "plan": plan,
