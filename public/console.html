@@ -259,7 +259,7 @@ $('#ask').onclick=async()=>{const q=$('#qIn').value.trim();if(!q)return;const c=
   (o.steps||[]).forEach(s=>c.insertAdjacentHTML('beforeend',`<div class="call">${esc(s.tool)}(${esc(JSON.stringify(s.args))}) ${s.ok?'done':'failed'} in ${esc(s.ms)} ms</div>`));
   c.insertAdjacentHTML('beforeend',`<div class="m">${esc(o.answer)}</div>`);load()};
 $('#qIn').onkeydown=e=>{if(e.key==='Enter')$('#ask').click()};
-form();load();const path=(location.pathname||'/').replace(/\/+$','');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',profile:'profile',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page]);window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2]);});
+form();load();const path=(location.pathname||'/').replace(/\/+$/, '');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',profile:'profile',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page]);window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2]);});
 </script>
 </body>
 </html>
