@@ -23,6 +23,12 @@
     "api/auth/mcp_test.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
     "api/auth/config.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" }
   },
+  "headers": [
+    {
+      "source": "/(.*).html",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+    }
+  ],
   "rewrites": [
     { "source": "/builder", "destination": "/workflow-builder.html" },
     { "source": "/chat", "destination": "/chat-ui.html" },

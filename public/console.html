@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DAM WhatsApp Agent</title>
+<link rel="stylesheet" href="auth.css">
 <style>
+body.locked>header,body.locked>main{display:none!important}
 :root{--bg:#f6f9fb;--card:#fff;--ink:#0f172a;--mute:#64748b;--line:#e4eaf0;--g:#0f9d73;--g2:#0a7a59;--tint:#e8f7f1;--bad:#c2410c;--r:22px;--sh:0 10px 30px -14px rgba(15,60,50,.25);color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#0c1311;--card:#131c19;--ink:#e8f0ec;--mute:#8da39a;--line:#233029;--g:#2cc593;--g2:#1fa57a;--tint:#14302a;--bad:#fb923c;--sh:none;color-scheme:dark}}
 *{box-sizing:border-box}
@@ -62,13 +64,14 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 @media(prefers-reduced-motion:reduce){.wire:after{animation:none}*{transition:none!important}}
 </style>
 </head>
-<body>
+<body class="locked">
+<div id="authRoot"></div>
 <header>
   <div class="logo"><i>D</i><span id="brand">DAM WhatsApp Agent</span></div>
   <nav aria-label="Pages">
     <button data-p="dash" class="on">Dashboard</button><button data-p="mcp">Multi-MCP</button><button data-p="link">My MCP link</button><button data-p="chat">Chat</button>
   </nav>
-  <button class="pill hide" data-p="set">Settings</button><a class="pill" href="/logout" style="text-decoration:none">Logout</a>
+  <button class="pill hide" data-p="set">Settings</button><a class="pill" id="logout" href="/console" style="text-decoration:none">Logout</a>
 </header>
 <main>
 <div id="demo" class="banner" hidden>Preview mode: the server is not reachable, so changes stay in this page only.</div>
@@ -159,9 +162,9 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 </main>
 <div id="toast" role="status"></div>
 
+<script src="auth.js"></script>
 <script>
-/* Server contract: see CLI_PROMPT.md. Add your login headers in authHeaders(). */
-const API='/api/tenant',authHeaders=()=>({});
+const API='/api/tenant',authHeaders=()=>{try{const s=JSON.parse(localStorage.getItem('wa-auth-v2')||'null');if(s&&s.uid&&s.token){const h={'X-User-Id':s.uid,'X-Session-Token':s.token};try{h['X-User-Session']=encodeURIComponent(JSON.stringify(s))}catch(e){}return h}}catch(e){}return {}};
 let S={brand:'DAM WhatsApp Agent',account:{name:'there',uid:'uid0000',email:'',phone:''},allowStdio:false,
  whatsapp:{connected:false,wagateUrl:'',deviceId:'',hasToken:false,webhookUrl:'https://your-app.vercel.app/uid0000/webhook'},
  groups:[{id:'1@g.us',name:'Management',enabled:false},{id:'2@g.us',name:'Collections',enabled:false}],tools:[],stats:{},activity:[],
@@ -227,6 +230,7 @@ $('#addNum').onclick=async()=>{const number=$('#pNum').value.replace(/\D/g,'');
   if(S.privateChat.numbers.some(n=>n.number===number))return toast('That number is already on the list');
   const b={action:'add',number,name:$('#pName').value.trim()};
   const r=await act('/allowed',b,()=>S.privateChat.numbers.push({number,name:b.name}));if(r){$('#pNum').value=$('#pName').value='';toast('Number added')}};
+$('#logout').onclick=e=>{e.preventDefault();try{localStorage.removeItem('wa-auth-v2')}catch(err){}location.href='/console'};
 $('#copyHook').onclick=()=>{navigator.clipboard?.writeText(S.whatsapp.webhookUrl);toast('Webhook URL copied')};
 $('#copyLink').onclick=()=>{navigator.clipboard?.writeText($('#lUrl').value);toast('Link copied')};
 $('#testLink').onclick=async()=>{$('#lTest').textContent='Testing...';try{const r=await api('/link/test',{});$('#lTest').textContent=r.toolCount+' tools found: '+r.tools.slice(0,4).join(', ')+(r.tools.length>4?'...':'')}catch(e){$('#lTest').textContent=demo?'Preview mode: connect the server to test.':e.message}};

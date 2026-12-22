@@ -178,17 +178,16 @@
     });
     var workflow = $('#authWorkflow');
     if (workflow) workflow.addEventListener('click', function () {
-      location.href = 'workflow-builder.html';
+      location.href = '/console#mcp';
     });
     var dashboard = $('#authDashboard');
     if (dashboard) dashboard.addEventListener('click', function () {
-      if (location.pathname.indexOf('dashboard.html') !== -1) unlock();
-      else location.href = 'dashboard.html';
+      if (location.pathname === '/console') unlock();
+      else location.href = '/console';
     });
     var chat = $('#authChat');
     if (chat) chat.addEventListener('click', function () {
-      if (document.querySelector('.phone')) unlock();
-      else location.href = 'chat-ui.html';
+      location.href = '/console#chat';
     });
     var logout = $('#authLogout');
     if (logout) logout.addEventListener('click', function () {
@@ -211,9 +210,9 @@
             return;
           }
           saveSession(data.session);
-          // Always land on the dashboard after a successful login.
-          if (location.pathname.indexOf('dashboard.html') !== -1) unlock();
-          else location.href = 'dashboard.html';
+          // Always land on the console after a successful login.
+          if (location.pathname === '/console') unlock();
+          else location.href = '/console';
           return;
         })
         .catch(function () { error('Cannot reach the server'); setBusy(false); });
@@ -290,11 +289,11 @@
         open('waModal');
       });
     }
-    // Multi-MCP — navigate to dedicated MCP page (handled in dashboard nav)
+    // Multi-MCP — navigate to the console section.
     var mcpBtn = $('#openMcp');
     if (mcpBtn) {
       mcpBtn.addEventListener('click', function () {
-        window.location.href = 'mcp.html';
+        window.location.href = '/console#mcp';
       });
     }
     // Logout
@@ -302,8 +301,8 @@
     if (logoutBtn) {
       logoutBtn.addEventListener('click', function () {
         clearSession();
-        var landing = location.pathname.indexOf('dashboard.html') !== -1
-          ? 'dashboard.html' : 'index.html';
+        var landing = (location.pathname === '/console' || location.pathname.indexOf('dashboard.html') !== -1)
+          ? '/console' : 'index.html';
         location.replace(landing);
       });
     }
