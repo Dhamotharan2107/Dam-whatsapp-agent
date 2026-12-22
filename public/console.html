@@ -182,7 +182,7 @@ async function act(p,b,local){try{const o=await api(p,b);demo=false;await load()
 const empty=(a,b)=>`<div class="empty"><b>${a}</b>${b}</div>`;
 
 function show(id){document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));
-  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.p===id));history.replaceState(null,'','#'+id);scrollTo(0,0)}
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.p===id));history.pushState(null,'','/console/'+(id==='dash'?'':id));scrollTo(0,0)}
 function render(){
   const A=S.account,W=S.whatsapp,M=S.model,on=S.tools.filter(t=>t.enabled),L=S.mcpLink,st=S.stats||{};
   $('#demo').hidden=!demo;$('#brand').textContent=S.brand;$('#hi').textContent='Welcome back, '+A.name;
@@ -259,7 +259,7 @@ $('#ask').onclick=async()=>{const q=$('#qIn').value.trim();if(!q)return;const c=
   (o.steps||[]).forEach(s=>c.insertAdjacentHTML('beforeend',`<div class="call">${esc(s.tool)}(${esc(JSON.stringify(s.args))}) ${s.ok?'done':'failed'} in ${esc(s.ms)} ms</div>`));
   c.insertAdjacentHTML('beforeend',`<div class="m">${esc(o.answer)}</div>`);load()};
 $('#qIn').onkeydown=e=>{if(e.key==='Enter')$('#ask').click()};
-form();load();if(location.hash.length>1&&$(location.hash))show(location.hash.slice(1));
+form();load();const path=(location.pathname||'/').replace(/\/+$','');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',profile:'profile',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page]);window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2]);});
 </script>
 </body>
 </html>

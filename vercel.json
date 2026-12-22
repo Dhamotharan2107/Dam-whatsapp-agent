@@ -38,6 +38,7 @@
     { "source": "/dashboard", "destination": "/dashboard.html" },
     { "source": "/multi-mcp", "destination": "/mcp.html" },
     { "source": "/console", "destination": "/console.html" },
+    { "source": "/console/:page*", "destination": "/console.html" },
     { "source": "/login", "destination": "/login.html" },
     { "source": "/register", "destination": "/login.html" },
     { "source": "/api/send-template", "destination": "/api/send_template" },
