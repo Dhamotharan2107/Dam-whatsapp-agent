@@ -1374,37 +1374,68 @@ def _system_prompt(tenant: Dict[str, Any], user: Optional[Dict[str, Any]] = None
     return "\n".join(lines)
 
 
-def call_nvidia(api_key: str, model: str, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+def call_nvidia(api_key: str, model: str, messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None,
+                stream: bool = False, max_tokens: int = 1024, seed: int = 0,
+                reasoning_effort: Optional[str] = None) -> Dict[str, Any]:
+    """Call the NVIDIA NIM chat/completions endpoint (OpenAI-compatible).
+
+    Mirrors the NVIDIA sample:
+      POST https://integrate.api.nvidia.com/v1/chat/completions
+      headers: Authorization: Bearer <key>, Accept: text/event-stream (stream) / application/json
+      body: {model, messages, stream, max_tokens, seed, reasoning_effort, ...}
+    """
     payload: Dict[str, Any] = {
         "model": model or DEFAULT_MODEL,
         "messages": messages,
-        "stream": False,
+        "stream": stream,
         "temperature": 0.2,
-        "max_tokens": 1024,
+        "max_tokens": max_tokens,
+        "seed": seed,
         "chat_template_kwargs": {"enable_thinking": False},
     }
+    if reasoning_effort:
+        payload["reasoning_effort"] = reasoning_effort
     if tools:
         payload["tools"] = tools
         payload["tool_choice"] = "auto"
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
-        "Accept": "application/json",
+        "Accept": "text/event-stream" if stream else "application/json",
     }
     try:
-        response = core.requests.post(core.NVIDIA_URL, json=payload, headers=headers, timeout=25)
+        response = core.requests.post(core.NVIDIA_URL, json=payload, headers=headers, timeout=25,
+                                      stream=stream)
     except Exception as exc:
         raise AgentError(f"Could not reach NVIDIA: {str(exc)[:180]}")
     status = int(getattr(response, "status_code", 200) or 200)
     if status >= 400:
         detail = core._response_detail(response)
         raise AgentError(f"NVIDIA API error (HTTP {status}): {detail}")
+    if stream:
+        chunks: List[str] = []
+        for line in response.iter_lines(decode_unicode=True):
+            if not line:
+                continue
+            if line.startswith("data: "):
+                data = line[len("data: "):]
+                if data.strip() == "[DONE]":
+                    continue
+                try:
+                    chunk = json.loads(data)
+                except Exception:
+                    continue
+                choice = (chunk.get("choices") or [{}])[0]
+                delta = choice.get("delta") or {}
+                if delta.get("content"):
+                    chunks.append(delta["content"])
+        return {"content": "".join(chunks), "streamed": True}
     try:
         data = response.json()
     except Exception:
         raise AgentError("NVIDIA returned an invalid response")
     try:
-        message = (data.get("choices") or [])[0].get("message") or {}
+        message = (data.get("choices") or [{}])[0].get("message") or {}
     except Exception:
         raise AgentError("NVIDIA response had no message")
     if not isinstance(message, dict):
@@ -3014,7 +3045,7 @@ def _handle_mcp_gateway(method: str, username: str, body: bytes, headers: Option
             result: Any = {
                 "protocolVersion": params.get("protocolVersion") or "2025-03-26",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "yest — DAM WhatsApp Agent MCP", "version": "1.0.0"},
+                "serverInfo": {"name": "dhamotharan — DAM WhatsApp Agent MCP", "version": "1.0.0"},
                 "instructions": "Use the tools enabled in this GroupAgent MCP link.",
             }
         elif rpc_method == "ping":
