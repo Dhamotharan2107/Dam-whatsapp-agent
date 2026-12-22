@@ -2700,15 +2700,16 @@ def handle_route(method: str, path: str, query: Dict[str, List[str]], body: byte
     parts = [p for p in clean.split("/") if p]
     method = (method or "GET").upper()
 
-    if clean == "/console":
+    if clean in ("/console", "/login", "/register"):
         if method != "GET":
             return _json_response(405, {"error": "method_not_allowed"})
-        console_path = os.path.join(os.path.dirname(os.path.abspath(core.__file__)), "public", "console.html")
+        filename = "login.html" if clean in ("/login", "/register") else "console.html"
+        page_path = os.path.join(os.path.dirname(os.path.abspath(core.__file__)), "public", filename)
         try:
-            with open(console_path, encoding="utf-8") as handle:
+            with open(page_path, encoding="utf-8") as handle:
                 markup = handle.read()
         except Exception:
-            return _json_response(404, {"error": "console not found"})
+            return _json_response(404, {"error": "page not found"})
         return _html_response(200, markup)
 
     if len(parts) >= 2 and parts[0] == "api" and parts[1] == "tenant":

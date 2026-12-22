@@ -31,10 +31,10 @@ def _original_path(environ):
     """Prefer the pre-rewrite path when Vercel forwards to /api/index."""
     for key in ("HTTP_X_VERCEL_ORIGINAL_PATH", "HTTP_X_VERCEL_REWRITE_PATH", "HTTP_X_ORIGINAL_PATH"):
         value = environ.get(key)
-        if value and (value.startswith(("/api/", "/hook/", "/oauth/", "/.well-known/")) or "/webhook" in value or value.endswith("/mcp") or value == "/console"):
+        if value and (value.startswith(("/api/", "/hook/", "/oauth/", "/.well-known/")) or "/webhook" in value or value.endswith("/mcp") or value.split("?", 1)[0] in ("/console", "/login", "/register")):
             return value.split("?", 1)[0]
     uri = environ.get("REQUEST_URI") or ""
-    if uri and (uri.startswith(("/api/", "/hook/", "/oauth/", "/.well-known/")) or "/webhook" in uri or uri.split("?", 1)[0].endswith("/mcp") or uri.split("?", 1)[0] == "/console"):
+    if uri and (uri.startswith(("/api/", "/hook/", "/oauth/", "/.well-known/")) or "/webhook" in uri or uri.split("?", 1)[0].endswith("/mcp") or uri.split("?", 1)[0] in ("/console", "/login", "/register")):
         return uri.split("?", 1)[0]
     return environ.get("PATH_INFO", "/") or "/"
 
@@ -72,7 +72,7 @@ def application(environ, start_response):
         path.startswith(("/api/", "/hook/", "/oauth/", "/.well-known/"))
         or re.match(r"^/uid[a-z0-9]+/webhook/?$", path, re.IGNORECASE)
         or re.match(r"^/[^/]+/mcp/?$", path)
-        or path == "/console"
+        or path in ("/console", "/login", "/register")
     ):
         return _core(environ, start_response)
 

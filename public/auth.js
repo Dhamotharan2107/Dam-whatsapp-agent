@@ -6,7 +6,7 @@
   var root = document.getElementById('authRoot');
   var session = loadSession();
   var draft = {};
-  var step = 'login';
+  var step = location.pathname === '/register' ? 'account' : 'login';
   var busy = false;
 
   function loadSession() {
