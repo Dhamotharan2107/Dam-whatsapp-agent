@@ -69,7 +69,7 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 <header>
   <div class="logo"><i>D</i><span id="brand">DAM WhatsApp Agent</span></div>
   <nav aria-label="Pages">
-    <button data-p="dash" class="on">Dashboard</button><button data-p="profile">Profile</button><button data-p="mcp">Multi-MCP</button><button data-p="link">My MCP link</button><button data-p="chat">Chat</button>
+    <button data-p="dash" class="on">Dashboard</button><button data-p="profile" data-href="/profile">Profile</button><button data-p="mcp">Multi-MCP</button><button data-p="link">My MCP link</button><button data-p="chat">Chat</button>
   </nav>
   <button class="pill hide" data-p="set">Settings</button><a class="pill" id="logout" href="/console" style="text-decoration:none">Logout</a>
 </header>
@@ -214,7 +214,7 @@ function form(){const t=$('#tTr').value,a=$('#tAuth').value;$('#urlBox').hidden=
 $('#tTr').onchange=$('#tAuth').onchange=form;
 const saveWaLink=()=>{const b={enabled:$('#lWa').checked,direct:$('#lDirect').checked,groups:[...document.querySelectorAll('[data-s]:checked')].map(x=>x.dataset.s)};act('/link/whatsapp',b,()=>Object.assign(S.mcpLink.wa,b))};
 document.addEventListener('click',async e=>{
-  const p=e.target.closest('[data-p]');if(p)return show(p.dataset.p);
+  const p=e.target.closest('[data-p]');if(p){if(p.dataset.href){location.href=p.dataset.href;return}return show(p.dataset.p);}
   const rv=e.target.closest('[data-rv]');if(rv)return act('/link/revoke',{id:rv.dataset.rv},()=>S.mcpLink.clients=S.mcpLink.clients.filter(c=>c.id!==rv.dataset.rv));
   const rn=e.target.closest('[data-rn]');if(rn)return act('/allowed',{action:'remove',number:rn.dataset.rn},()=>S.privateChat.numbers=S.privateChat.numbers.filter(n=>n.number!==rn.dataset.rn));
   const d=e.target.closest('[data-del]');if(d){const i=+d.dataset.del;return act('/tools/delete',{id:S.tools[i].id},()=>S.tools.splice(i,1))}
@@ -259,7 +259,7 @@ $('#ask').onclick=async()=>{const q=$('#qIn').value.trim();if(!q)return;const c=
   (o.steps||[]).forEach(s=>c.insertAdjacentHTML('beforeend',`<div class="call">${esc(s.tool)}(${esc(JSON.stringify(s.args))}) ${s.ok?'done':'failed'} in ${esc(s.ms)} ms</div>`));
   c.insertAdjacentHTML('beforeend',`<div class="m">${esc(o.answer)}</div>`);load()};
 $('#qIn').onkeydown=e=>{if(e.key==='Enter')$('#ask').click()};
-form();load();const path=(location.pathname||'/').replace(/\/+$/, '');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',profile:'profile',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page]);window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2]);});
+form();load();const path=(location.pathname||'/').replace(/\/+$/, '');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page]);window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2]);});
 </script>
 </body>
 </html>
