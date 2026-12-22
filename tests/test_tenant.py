@@ -1,0 +1,1207 @@
+"""Tests for the multi-tenant group assistant, tool safety and MCP gateway."""
+
+import asyncio
+import base64
+import hashlib
+import hmac
+import json
+import os
+import socket
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+from urllib.parse import parse_qs, urlencode, urlparse
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import core  # noqa: E402
+import group_agent  # noqa: E402
+import security  # noqa: E402
+import tool_layer  # noqa: E402
+
+
+class FakeResponse:
+    def __init__(self, status_code, payload=None, headers=None):
+        self.status_code = status_code
+        self._payload = payload if payload is not None else {}
+        self.ok = 200 <= status_code < 400
+        self.text = json.dumps(self._payload)
+        self.headers = headers or {}
+
+    def json(self):
+        return self._payload
+
+    def close(self):
+        pass
+
+
+def nvidia_message(content=None, tool_calls=None):
+    msg = {"role": "assistant", "content": content}
+    if tool_calls:
+        msg["tool_calls"] = tool_calls
+    return FakeResponse(200, {"choices": [{"message": msg}]})
+
+
+def tool_call(call_id, name, args):
+    return {
+        "id": call_id,
+        "type": "function",
+        "function": {"name": name, "arguments": json.dumps(args)},
+    }
+
+
+class _FakeMcpServer:
+    """Minimal Streamable HTTP MCP upstream for SDK client tests."""
+
+    def __init__(self, name, tools, calls):
+        self.name = name
+        self.tools = tools
+        self.calls = calls
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _send(self, status, payload=None, extra=None):
+                body = json.dumps(payload).encode() if payload is not None else b""
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                for key, value in (extra or {}).items():
+                    self.send_header(key, value)
+                self.end_headers()
+                if body:
+                    self.wfile.write(body)
+
+            def do_GET(self):  # noqa: N802
+                self._send(405, {"error": "no sse"})
+
+            def do_DELETE(self):  # noqa: N802
+                self._send(200, {"ok": True})
+
+            def do_POST(self):  # noqa: N802
+                length = int(self.headers.get("content-length") or 0)
+                raw = self.rfile.read(length) if length else b"{}"
+                try:
+                    msg = json.loads(raw.decode() or "{}")
+                except Exception:
+                    return self._send(400, {"error": "bad json"})
+                method = msg.get("method")
+                req_id = msg.get("id")
+                if req_id is None and str(method).startswith("notifications/"):
+                    return self._send(202, None)
+                if method == "initialize":
+                    result = {
+                        "protocolVersion": (msg.get("params") or {}).get("protocolVersion") or "2025-03-26",
+                        "capabilities": {"tools": {}},
+                        "serverInfo": {"name": outer.name, "version": "1.0"},
+                    }
+                    return self._send(200, {"jsonrpc": "2.0", "id": req_id, "result": result}, {"Mcp-Session-Id": "fake"})
+                if method == "tools/list":
+                    return self._send(200, {"jsonrpc": "2.0", "id": req_id, "result": {"tools": outer.tools}})
+                if method == "tools/call":
+                    params = msg.get("params") or {}
+                    outer.calls.append({"server": outer.name, "tool": params.get("name"), "args": params.get("arguments")})
+                    text = f"{outer.name}:{params.get('name')}:" + json.dumps(params.get("arguments") or {}, sort_keys=True)
+                    return self._send(200, {"jsonrpc": "2.0", "id": req_id, "result": {
+                        "content": [{"type": "text", "text": text}], "isError": False,
+                    }})
+                return self._send(200, {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": "not found"}})
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.httpd.server_address[1]
+        self.url = f"http://127.0.0.1:{self.port}/mcp"
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class _GatewayServer:
+    """HTTP bridge that exposes core.route on a real localhost port."""
+
+    def __init__(self):
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _go(self):
+                parsed = urlparse(self.path)
+                length = int(self.headers.get("content-length") or 0)
+                body = self.rfile.read(length) if length else b""
+                status, headers, payload = core.route(
+                    self.command, parsed.path, parse_qs(parsed.query), body,
+                    dict(self.headers.items()),
+                )
+                self.send_response(status)
+                for key, value in headers.items():
+                    self.send_header(key, value)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                if payload:
+                    self.wfile.write(payload)
+
+            def do_GET(self):  # noqa: N802
+                self._go()
+
+            def do_POST(self):  # noqa: N802
+                self._go()
+
+            def do_DELETE(self):  # noqa: N802
+                self._go()
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.httpd.server_address[1]
+        self.base = f"http://127.0.0.1:{self.port}"
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+class TenantBase(unittest.TestCase):
+    def setUp(self):
+        self._env = mock.patch.dict(os.environ, {
+            "APP_SECRET_KEY": "unit-test-secret-key",
+            "PUBLIC_BASE_URL": "",
+            "ALLOW_PRIVATE_FETCH_FOR_TESTS": "",
+            "NVIDIA_API_KEY": "",
+        }, clear=False)
+        self._env.start()
+        self.addCleanup(self._env.stop)
+        self.users = {
+            "uidA": {"uid": "uidA", "username": "alice", "name": "Alice", "email": "a@example.com",
+                     "phone": "+911", "sessionToken": "tokA", "config": {}, "mcpServers": []},
+            "uidB": {"uid": "uidB", "username": "bob", "name": "Bob", "email": "b@example.com",
+                     "phone": "+912", "sessionToken": "tokB", "config": {}, "mcpServers": []},
+        }
+        self._patches = [
+            mock.patch.object(core, "_load_users", side_effect=lambda: self.users),
+            mock.patch.object(core, "_save_users", lambda users: None),
+            mock.patch.object(core, "_db_load_state", lambda key: None),
+            mock.patch.object(core, "_db_save_state", lambda key, value: True),
+            mock.patch.object(core, "_save_config", lambda *a, **k: None),
+        ]
+        for patcher in self._patches:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        group_agent.reset_tenant_memory()
+        self.headers_a = {"X-User-Id": "uidA", "X-Session-Token": "tokA"}
+        self.headers_b = {"X-User-Id": "uidB", "X-Session-Token": "tokB"}
+
+    def call(self, method, path, payload=None, query=None, headers=None, raw=None):
+        body = raw if raw is not None else (json.dumps(payload).encode() if payload is not None else b"")
+        status, extra, out = core.route(method, path, query or {}, body, headers or {})
+        try:
+            data = json.loads(out.decode()) if out else None
+        except Exception:
+            data = out.decode()
+        return status, extra, data
+
+    def configure_ready_tenant(self, uid="uidA", username="alice"):
+        tenant = group_agent.get_tenant(uid)
+        tenant["whatsapp"].update({
+            "wagateUrl": "https://wagate.test/v1",
+            "deviceId": "dev1",
+            "wagateToken": security.encrypt_secret("wg-secret"),
+            "botNumber": "919000000001",
+            "connected": True,
+        })
+        tenant["model"].update({
+            "apiKey": security.encrypt_secret("nvapi-test-key"),
+            "prompt": "Answer using company tools.",
+            "confirm": "ask",
+            "perPerson": 20,
+            "perGroup": 60,
+        })
+        tenant["groups"] = [{"id": "g1@g.us", "name": "Management", "enabled": True},
+                            {"id": "g2@g.us", "name": "Disabled", "enabled": False}]
+        group_agent.save_tenant(uid, tenant)
+        return tenant
+
+
+class TenantIsolationTests(TenantBase):
+    def test_state_contract_and_tenant_isolation(self):
+        status, _, state_a = self.call("POST", "/api/tenant/model", {
+            "model": tool_layer and group_agent.DEFAULT_MODEL,
+            "apiKey": "nvapi-secret-a",
+            "prompt": "Alice instructions",
+            "perPerson": 3, "perGroup": 7, "confirm": "ask",
+        }, headers=self.headers_a)
+        self.assertEqual(status, 200)
+        self.assertTrue(state_a["model"]["hasKey"])
+
+        status, _, state_a = self.call("GET", "/api/tenant/state", headers=self.headers_a)
+        self.assertEqual(status, 200)
+        self.assertEqual(state_a["account"]["uid"], "uidA")
+        self.assertEqual(state_a["workspace"], "alice")
+        self.assertIn("/hook/uidA", state_a["whatsapp"]["webhookUrl"])
+        self.assertIn("/alice/mcp", state_a["mcpLink"]["url"])
+        self.assertTrue(state_a["model"]["hasKey"])
+        self.assertEqual(state_a["model"]["prompt"], "Alice instructions")
+        self.assertEqual(state_a["model"]["perPerson"], 3)
+        self.assertIn("allowStdio", state_a)
+        self.assertNotIn("nvapi-secret-a", json.dumps(state_a))
+
+        # Encrypted at rest, never plaintext.
+        stored = group_agent.get_tenant("uidA")
+        self.assertTrue(stored["model"]["apiKey"].startswith("enc:"))
+        self.assertNotIn("nvapi-secret-a", stored["model"]["apiKey"])
+        self.assertEqual(security.decrypt_secret(stored["model"]["apiKey"]), "nvapi-secret-a")
+
+        status, _, state_b = self.call("GET", "/api/tenant/state", headers=self.headers_b)
+        self.assertEqual(status, 200)
+        self.assertFalse(state_b["model"]["hasKey"])
+        self.assertEqual(state_b["model"]["prompt"], "")
+        self.assertEqual(state_b["tools"], [])
+        self.assertEqual(state_b["groups"], [])
+
+        # Mismatched credentials fail.
+        status, _, data = self.call("GET", "/api/tenant/state", headers={
+            "X-User-Id": "uidA", "X-Session-Token": "tokB",
+        })
+        self.assertEqual(status, 401)
+        self.assertFalse(data["ok"])
+        # No credentials fail.
+        status, _, _ = self.call("GET", "/api/tenant/state")
+        self.assertEqual(status, 401)
+
+    def test_whatsapp_token_encrypted_and_checked(self):
+        with mock.patch.object(core, "_wagate_test", return_value={
+            "ok": True, "deviceId": "dev9", "devices": [{"id": "dev9", "phone": "919000000001"}],
+        }) as test_mock:
+            status, _, data = self.call("POST", "/api/tenant/whatsapp", {
+                "wagateUrl": "https://wagate.test/v1",
+                "deviceId": "dev9",
+                "wagateToken": "wg-super-secret",
+            }, headers=self.headers_a)
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ok"])
+        test_mock.assert_called_once()
+        stored = group_agent.get_tenant("uidA")
+        self.assertTrue(stored["whatsapp"]["wagateToken"].startswith("enc:"))
+        self.assertNotIn("wg-super-secret", stored["whatsapp"]["wagateToken"])
+        self.assertEqual(stored["whatsapp"]["botNumber"], "919000000001")
+        status, _, state = self.call("GET", "/api/tenant/state", headers=self.headers_a)
+        self.assertTrue(state["whatsapp"]["hasToken"])
+        self.assertTrue(state["whatsapp"]["connected"])
+        self.assertNotIn("wg-super-secret", json.dumps(state))
+
+
+class ToolConversionTests(unittest.TestCase):
+    def test_rest_endpoint_becomes_tool_schema(self):
+        tools = tool_layer.build_rest_tools("https://api.example.com", [
+            {"name": "get_collection", "method": "GET", "path": "/collection/{office}?date={date}",
+             "description": "Donations collected", "params": {"date": "string, YYYY-MM-DD", "office": "string"}},
+            {"name": "set_rate", "method": "POST", "path": "/rates", "description": "Update rate",
+             "params": {"rate": "number"}},
+        ])
+        self.assertEqual([t["name"] for t in tools], ["get_collection", "set_rate"])
+        self.assertTrue(tools[0]["readOnly"])
+        self.assertFalse(tools[1]["readOnly"])
+        schema = tools[0]["inputSchema"]
+        self.assertEqual(schema["type"], "object")
+        self.assertIn("date", schema["properties"])
+        self.assertIn("required", schema)
+        openai_tool = tool_layer.to_openai_tool(tools[0])
+        self.assertEqual(openai_tool["type"], "function")
+        self.assertEqual(openai_tool["function"]["name"], "get_collection")
+
+    def test_rest_call_encodes_path_and_shapes_query_or_json(self):
+        tool = tool_layer.build_rest_tools("https://api.example.com/base", [
+            {"name": "get_item", "method": "GET", "path": "/items/{name}", "params": {"name": "string", "q": "string"}},
+            {"name": "create_item", "method": "POST", "path": "/items/{kind}", "params": {"kind": "string", "title": "string"}},
+        ])
+        with mock.patch.object(tool_layer.security, "safe_request", return_value=(200, {}, b'{"ok": true}')) as req:
+            result = tool_layer.call_rest_tool(tool[0], {"name": "a b/c", "q": "hello"})
+            self.assertTrue(result["ok"])
+            args, kwargs = req.call_args
+            self.assertEqual(args[0], "GET")
+            self.assertEqual(args[1], "https://api.example.com/base/items/a%20b%2Fc")
+            self.assertEqual(kwargs["params"], {"q": "hello"})
+            self.assertIsNone(kwargs["json_body"])
+            tool_layer.call_rest_tool(tool[1], {"kind": "gold", "title": "Hi"}, headers={"Authorization": "Bearer x"})
+            args2, kwargs2 = req.call_args
+            self.assertEqual(args2[0], "POST")
+            self.assertEqual(args2[1], "https://api.example.com/base/items/gold")
+            self.assertEqual(kwargs2["json_body"], {"title": "Hi"})
+            self.assertIsNone(kwargs2["params"])
+            self.assertEqual(kwargs2["headers"]["Authorization"], "Bearer x")
+        with mock.patch.object(tool_layer.security, "safe_request", return_value=(500, {}, b"boom")):
+            self.assertFalse(tool_layer.call_rest_tool(tool[0], {"name": "x"})["ok"])
+
+
+class AgentLoopTests(TenantBase):
+    def _add_rest_tool(self, endpoints, read_only=True):
+        with mock.patch.object(security, "validate_url", return_value="https://api.example.com/v1"):
+            status, _, data = self.call("POST", "/api/tenant/tools", {
+                "type": "rest", "transport": "rest", "name": "Billing API",
+                "url": "https://api.example.com/v1", "auth": "none",
+                "authValue": "", "readOnly": read_only, "endpoints": endpoints,
+            }, headers=self.headers_a)
+        self.assertEqual(status, 200, data)
+        return data["tool"]
+
+    def test_agent_loop_uses_tool_and_steps(self):
+        self.configure_ready_tenant()
+        self._add_rest_tool([{"name": "collected", "method": "GET", "path": "/collection?date={date}",
+                              "description": "Donations collected", "params": {"date": "string"}}])
+        responses = [
+            nvidia_message(tool_calls=[tool_call("c1", "collected", {"date": "2026-12-21"})]),
+            nvidia_message(content="We collected 500 rupees."),
+        ]
+        with mock.patch.object(core.requests, "post", side_effect=responses) as post, \
+                mock.patch.object(security, "safe_request", return_value=(200, {}, b'{"amount": 500}')) as safe:
+            status, _, data = self.call("POST", "/api/tenant/ask", {"text": "How much collected yesterday?"}, headers=self.headers_a)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["answer"], "We collected 500 rupees.")
+        self.assertEqual(len(data["steps"]), 1)
+        self.assertEqual(data["steps"][0]["tool"], "collected")
+        self.assertEqual(data["steps"][0]["args"], {"date": "2026-12-21"})
+        self.assertTrue(data["steps"][0]["ok"])
+        safe.assert_called_once()
+        # NVIDIA payload uses the required endpoint settings and OpenAI tools.
+        first_payload = post.call_args_list[0].kwargs["json"]
+        self.assertEqual(post.call_args_list[0].args[0], core.NVIDIA_URL)
+        self.assertFalse(first_payload["stream"])
+        self.assertEqual(first_payload["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertEqual(first_payload["model"], group_agent.DEFAULT_MODEL)
+        self.assertEqual(first_payload["tools"][0]["function"]["name"], "collected")
+        # Second call includes tool output as data.
+        second_messages = post.call_args_list[1].kwargs["json"]["messages"]
+        tool_msgs = [m for m in second_messages if m.get("role") == "tool"]
+        self.assertEqual(tool_msgs[0]["content"], '{"amount": 500}')
+        # /ask never sends WhatsApp.
+        self.assertEqual([c for c in post.call_args_list if "wagate" in str(c.args[0])], [])
+        tenant = group_agent.get_tenant("uidA")
+        self.assertEqual(tenant["stats"]["questions"], 1)
+        self.assertEqual(tenant["stats"]["toolCalls"], 1)
+
+    def test_loop_limits_rounds_and_truncates_tool_output(self):
+        self.configure_ready_tenant()
+        self._add_rest_tool([{"name": "big", "method": "GET", "path": "/big", "description": "Big output", "params": {}}])
+        # Model always asks for a tool -> exceeds 6 rounds.
+        always = [nvidia_message(tool_calls=[tool_call(f"c{i}", "big", {})]) for i in range(8)]
+        with mock.patch.object(core.requests, "post", side_effect=always) as post, \
+                mock.patch.object(security, "safe_request", return_value=(200, {}, ("x" * 20000).encode())):
+            status, _, data = self.call("POST", "/api/tenant/ask", {"text": "loop"}, headers=self.headers_a)
+        self.assertEqual(status, 400)
+        self.assertIn("too many tool rounds", data["error"].lower())
+        self.assertEqual(post.call_count, 6)
+        # Tool result fed to the model is truncated to 8KB.
+        second_messages = post.call_args_list[1].kwargs["json"]["messages"]
+        tool_msg = [m for m in second_messages if m.get("role") == "tool"][0]
+        self.assertLessEqual(len(tool_msg["content"]), tool_layer.MAX_TOOL_RESULT_CHARS)
+
+    def test_write_tool_requires_confirmation_yes(self):
+        self.configure_ready_tenant()
+        self._add_rest_tool([{"name": "set_rate", "method": "POST", "path": "/rates",
+                              "description": "Update collection rate", "params": {"rate": "number"}}], read_only=False)
+        write_call = nvidia_message(tool_calls=[tool_call("w1", "set_rate", {"rate": 42})])
+        with mock.patch.object(core.requests, "post", return_value=write_call), \
+                mock.patch.object(security, "safe_request", return_value=(200, {}, b'{"ok": true}')) as safe:
+            status, _, data = self.call("POST", "/api/tenant/ask", {"text": "Set the rate to 42"}, headers=self.headers_a)
+        self.assertEqual(status, 200)
+        self.assertIn("yes", data["answer"].lower())
+        self.assertIn("set_rate", data["answer"])
+        self.assertIn("42", data["answer"])
+        safe.assert_not_called()
+        self.assertEqual(data["steps"], [])
+        pending = group_agent.get_tenant("uidA")["confirmations"].get("ask:uidA")
+        self.assertEqual(pending["rawName"], "set_rate")
+
+        # A non-yes reply must not execute the write.
+        with mock.patch.object(core.requests, "post", return_value=nvidia_message(content="OK, cancelled.")), \
+                mock.patch.object(security, "safe_request", return_value=(200, {}, b'{"ok": true}')) as safe:
+            self.call("POST", "/api/tenant/ask", {"text": "no"}, headers=self.headers_a)
+        safe.assert_not_called()
+
+        # Re-ask, then confirm with yes.
+        with mock.patch.object(core.requests, "post", return_value=write_call), \
+                mock.patch.object(security, "safe_request", return_value=(200, {}, b'{"ok": true}')):
+            self.call("POST", "/api/tenant/ask", {"text": "Set the rate to 42"}, headers=self.headers_a)
+        with mock.patch.object(core.requests, "post", return_value=nvidia_message(content="Rate updated to 42.")) as post, \
+                mock.patch.object(security, "safe_request", return_value=(200, {}, b'{"ok": true}')) as safe:
+            status, _, data = self.call("POST", "/api/tenant/ask", {"text": "yes"}, headers=self.headers_a)
+        self.assertEqual(status, 200)
+        self.assertEqual(data["answer"], "Rate updated to 42.")
+        safe.assert_called_once()
+        self.assertTrue(data["steps"][0]["ok"])
+        self.assertEqual(data["steps"][0]["tool"], "set_rate")
+
+    def test_write_tool_off_setting_never_runs(self):
+        self.configure_ready_tenant()
+        self._add_rest_tool([{"name": "set_rate", "method": "POST", "path": "/rates",
+                              "description": "Update rate", "params": {"rate": "number"}}], read_only=False)
+        self.call("POST", "/api/tenant/model", {"confirm": "off"}, headers=self.headers_a)
+        write_call = nvidia_message(tool_calls=[tool_call("w1", "set_rate", {"rate": 42})])
+        with mock.patch.object(core.requests, "post", side_effect=[write_call, nvidia_message(content="Writes are off.")]) as post, \
+                mock.patch.object(security, "safe_request", return_value=(200, {}, b"{}")) as safe:
+            status, _, data = self.call("POST", "/api/tenant/ask", {"text": "Set rate"}, headers=self.headers_a)
+        self.assertEqual(status, 200)
+        safe.assert_not_called()
+        self.assertEqual(data["answer"], "Writes are off.")
+
+
+class SecurityTests(TenantBase):
+    def test_ssrf_blocks_non_https_and_private_targets(self):
+        with self.assertRaises(security.UnsafeURLError):
+            security.validate_url("http://example.com/a")
+        with self.assertRaises(security.UnsafeURLError):
+            security.validate_url("https://127.0.0.1/a")
+        with self.assertRaises(security.UnsafeURLError):
+            security.validate_url("https://169.254.169.254/latest")
+        with self.assertRaises(security.UnsafeURLError):
+            security.validate_url("https://[::1]/a")
+
+        def private_dns(*args, **kwargs):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.5", 443))]
+
+        with mock.patch.object(security.socket, "getaddrinfo", side_effect=private_dns):
+            with self.assertRaises(security.UnsafeURLError):
+                security.validate_url("https://internal.example/a")
+        public_dns = lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        with mock.patch.object(security.socket, "getaddrinfo", side_effect=public_dns):
+            self.assertEqual(security.validate_url("https://example.com/a"), "https://example.com/a")
+
+    def test_safe_request_rejects_redirect_to_private_host(self):
+        redirect = FakeResponse(302, {}, headers={"Location": "https://127.0.0.1/secret"})
+        public_dns = lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        with mock.patch.object(security.socket, "getaddrinfo", side_effect=public_dns), \
+                mock.patch.object(security.requests, "request", return_value=redirect) as request:
+            with self.assertRaises(security.UnsafeURLError):
+                security.safe_request("GET", "https://example.com/start")
+        self.assertEqual(request.call_count, 1)
+
+    def test_tool_add_rejects_private_rest_url(self):
+        private_dns = lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.1.10", 443))]
+        with mock.patch.object(security.socket, "getaddrinfo", side_effect=private_dns):
+            status, _, data = self.call("POST", "/api/tenant/tools", {
+                "type": "rest", "transport": "rest", "name": "Internal",
+                "url": "https://internal.example/api", "auth": "none", "readOnly": True,
+                "endpoints": [{"name": "x", "method": "GET", "path": "/x"}],
+            }, headers=self.headers_a)
+        self.assertEqual(status, 400)
+        self.assertIn("private", data["error"].lower())
+
+    def test_oauth_rejects_unsafe_redirect_uris(self):
+        for uri in ("http://evil.example/cb", "javascript:alert(1)", "ftp://x/cb"):
+            status, _, data = self.call("POST", "/oauth/register", {
+                "client_name": "Bad", "redirect_uris": [uri],
+            })
+            self.assertEqual(status, 400, uri)
+            self.assertEqual(data["error"], "invalid_redirect_uri")
+        status, _, data = self.call("POST", "/oauth/register", {
+            "client_name": "Local dev", "redirect_uris": ["http://localhost:3000/cb", "https://app.example/cb"],
+        })
+        self.assertEqual(status, 201)
+
+
+class WebhookTests(TenantBase):
+    def _nvidia_and_wagate(self):
+        sent = []
+
+        def fake_post(url, json=None, headers=None, timeout=None, **kwargs):
+            if url == core.NVIDIA_URL:
+                return self._responses.pop(0)
+            if "wagate.test" in str(url):
+                sent.append({"url": url, "json": json, "headers": headers})
+                return FakeResponse(200, {"id": f"wamid.out.{len(sent)}"})
+            raise AssertionError(f"unexpected post {url}")
+
+        return sent, fake_post
+
+    def _payload(self, **overrides):
+        payload = {
+            "event": "message.received",
+            "from": "g1@g.us",
+            "sender": "919999999999",
+            "sender_name": "Ravi",
+            "message": "@919000000001 how much collected yesterday?",
+            "message_id": f"msg.{time.time_ns()}",
+            "mentions": ["919000000001"],
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_group_trigger_rules_and_context(self):
+        self.configure_ready_tenant()
+        sent, fake_post = self._nvidia_and_wagate()
+        self._responses = [nvidia_message(content="Answer one.")]
+        with mock.patch.object(core.requests, "post", side_effect=fake_post):
+            # Private chat is never answered.
+            status, _, data = self.call("POST", "/hook/uidA", {"from": "919888888888", "message": "hi", "message_id": "p1"})
+            self.assertTrue(data["ignored"])
+            self.assertEqual(data["reason"], "private_or_non_group")
+            # Disabled group ignored.
+            status, _, data = self.call("POST", "/hook/uidA", {"from": "g2@g.us", "sender": "91", "message": "hi", "message_id": "d1"})
+            self.assertEqual(data["reason"], "group_not_enabled")
+            # Enabled group but no mention / quote -> ignored, context stored.
+            status, _, data = self.call("POST", "/hook/uidA", self._payload(
+                message="just chatting", mentions=[], message_id="m0"))
+            self.assertEqual(data["reason"], "not_triggered")
+            # Own message ignored.
+            status, _, data = self.call("POST", "/hook/uidA", self._payload(
+                sender="919000000001", message_id="own1"))
+            self.assertEqual(data["reason"], "own_message")
+            # Mention triggers an answer.
+            status, _, data = self.call("POST", "/hook/uidA", self._payload(message_id="m1"))
+            self.assertTrue(data["ok"], data)
+            self.assertEqual(data["answer"], "Answer one.")
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0]["json"]["to"], "g1@g.us")
+            self.assertEqual(sent[0]["json"]["text"], "Answer one.")
+            # Dedupe same message id.
+            self._responses = [nvidia_message(content="Should not happen.")]
+            status, _, data = self.call("POST", "/hook/uidA", self._payload(message_id="m1"))
+            self.assertTrue(data.get("duplicate"))
+            # Quoted reply to a bot-sent message triggers without mention.
+            out_id = "wamid.out.1"
+            self._responses = [nvidia_message(content="Answer two.")]
+            status, _, data = self.call("POST", "/hook/uidA", self._payload(
+                message="and today?", mentions=[], quoted={"id": out_id}, message_id="m2"))
+            self.assertEqual(data["answer"], "Answer two.")
+            self.assertEqual(len(sent), 2)
+        tenant = group_agent.get_tenant("uidA")
+        texts = [m["text"] for m in tenant["groupMessages"]]
+        self.assertIn("just chatting", texts)
+        self.assertIn("how much collected yesterday?" if False else "@919000000001 how much collected yesterday?", texts)
+        # Context fed to the model includes recent group messages (max 15).
+        self.assertGreaterEqual(len(tenant["groupMessages"]), 4)
+        activity = tenant["activity"][0]
+        self.assertEqual(activity["who"], "Ravi")
+        self.assertEqual(activity["group"], "Management")
+        self.assertEqual(tenant["stats"]["questions"], 2)
+
+    def test_signature_verified_per_tenant(self):
+        tenant = self.configure_ready_tenant()
+        secret = "whsec_tenant_a"
+        tenant["whatsapp"]["webhookSecret"] = security.encrypt_secret(secret)
+        group_agent.save_tenant("uidA", tenant)
+        body = json.dumps({"from": "9198", "message": "hi"}).encode()
+        status, _, _ = self.call("POST", "/hook/uidA", raw=body, headers={"X-Signature": "bad"})
+        self.assertEqual(status, 401)
+        ts = int(time.time())
+        digest = hmac.new(secret.encode(), f"{ts}.".encode() + body, hashlib.sha256).hexdigest()
+        status, _, _ = self.call("POST", "/hook/uidA", raw=body,
+                                 headers={"WAGate-Signature": f"t={ts},v1={digest}"})
+        self.assertEqual(status, 200)
+
+    def test_rate_limit_replies_once_with_notice(self):
+        tenant = self.configure_ready_tenant()
+        tenant["model"]["perPerson"] = 1
+        tenant["model"]["perGroup"] = 10
+        group_agent.save_tenant("uidA", tenant)
+        sent, fake_post = self._nvidia_and_wagate()
+        self._responses = [nvidia_message(content="First answer.")]
+        with mock.patch.object(core.requests, "post", side_effect=fake_post):
+            first = self.call("POST", "/hook/uidA", self._payload(message_id="r1"))[2]
+            self.assertEqual(first["answer"], "First answer.")
+            second = self.call("POST", "/hook/uidA", self._payload(message_id="r2", message="another question @919000000001"))[2]
+            self.assertEqual(second["reason"], "rate_limited")
+            self.assertTrue(second["noticeSent"])
+            third = self.call("POST", "/hook/uidA", self._payload(message_id="r3", message="third question @919000000001"))[2]
+            self.assertEqual(third["reason"], "rate_limited")
+            self.assertFalse(third["noticeSent"])
+        self.assertEqual(len(sent), 2)
+        self.assertIn("limit", sent[1]["json"]["text"].lower())
+
+    def test_group_answer_uses_fake_mcp_and_rest_tools(self):
+        self.configure_ready_tenant()
+        calls = []
+        upstream = _FakeMcpServer("DocsMCP", [{
+            "name": "scrape", "description": "Scrape a page",
+            "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]},
+            "annotations": {"readOnlyHint": True},
+        }], calls)
+        self.addCleanup(upstream.close)
+        with mock.patch.dict(os.environ, {"ALLOW_PRIVATE_FETCH_FOR_TESTS": "1"}):
+            status, _, mcp_tool = self.call("POST", "/api/tenant/tools", {
+                "type": "mcp", "transport": "http", "name": "DocsMCP", "url": upstream.url,
+                "auth": "none", "authValue": "", "readOnly": True,
+            }, headers=self.headers_a)
+            self.assertEqual(status, 200, mcp_tool)
+            status, _, rest_tool = self.call("POST", "/api/tenant/tools", {
+                "type": "rest", "transport": "rest", "name": "Billing API", "url": "https://api.example.com",
+                "auth": "bearer", "authValue": "rest-token", "readOnly": True,
+                "endpoints": [{"name": "collected", "method": "GET", "path": "/collection?date={date}",
+                               "description": "Collected amount", "params": {"date": "string"}}],
+            }, headers=self.headers_a)
+        self.assertEqual(status, 200, rest_tool)
+        stored_tool = group_agent.get_tenant("uidA")["tools"][1]
+        self.assertTrue(stored_tool["authValue"].startswith("enc:"))
+        self.assertNotIn("rest-token", json.dumps(self.call("GET", "/api/tenant/state", headers=self.headers_a)[2]))
+
+        def fake_nvidia(url, json=None, headers=None, timeout=None, **kwargs):
+            if url == core.NVIDIA_URL:
+                return self._responses.pop(0)
+            if "wagate.test" in str(url):
+                sent.append((url, json, headers))
+                return FakeResponse(200, {"id": f"wamid.out.{len(sent)}"})
+            raise AssertionError(url)
+
+        self._responses = [
+            nvidia_message(tool_calls=[
+                tool_call("c1", "scrape", {"url": "https://docs.example/page"}),
+                tool_call("c2", "collected", {"date": "2026-12-21"}),
+            ]),
+            nvidia_message(content="Docs say MCP data and we collected 500."),
+        ]
+        sent = []
+        with mock.patch.object(core.requests, "post", side_effect=fake_nvidia), \
+                mock.patch.object(security, "safe_request", return_value=(200, {}, b'{"amount": 500}')) as safe, \
+                mock.patch.dict(os.environ, {"ALLOW_PRIVATE_FETCH_FOR_TESTS": "1"}):
+            status, _, data = self.call("POST", "/hook/uidA", self._payload(message_id="tools1"))
+        self.assertEqual(status, 200, data)
+        self.assertTrue(data["delivered"])
+        self.assertEqual(data["answer"], "Docs say MCP data and we collected 500.")
+        self.assertEqual({s["tool"] for s in data["steps"]}, {"scrape", "collected"})
+        self.assertTrue(all(s["ok"] for s in data["steps"]))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["tool"], "scrape")
+        self.assertEqual(calls[0]["args"], {"url": "https://docs.example/page"})
+        self.assertEqual(safe.call_args.kwargs["headers"]["Authorization"], "Bearer rest-token")
+        self.assertEqual(sent[0][1]["to"], "g1@g.us")
+
+
+class GatewayTests(TenantBase):
+    def setUp(self):
+        super().setUp()
+        self.gateway = _GatewayServer()
+        self.addCleanup(self.gateway.close)
+        os.environ["PUBLIC_BASE_URL"] = self.gateway.base
+        self.addCleanup(os.environ.pop, "PUBLIC_BASE_URL", None)
+
+    def _oauth_client(self):
+        status, _, client = self.call("POST", "/oauth/register", {
+            "client_name": "ChatGPT",
+            "redirect_uris": ["https://client.example/callback"],
+            "token_endpoint_auth_method": "none",
+        })
+        self.assertEqual(status, 201)
+        return client
+
+    def _authorize_and_token(self, client, username="alice", verifier="v" * 50):
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        query = {
+            "client_id": [client["client_id"]],
+            "redirect_uri": ["https://client.example/callback"],
+            "response_type": ["code"],
+            "state": ["state-1"],
+            "code_challenge": [challenge],
+            "code_challenge_method": ["S256"],
+            "resource": [f"{self.gateway.base}/{username}/mcp"],
+        }
+        status, _, page = self.call("GET", "/oauth/authorize", query=query)
+        self.assertEqual(status, 200)
+        self.assertIn("wants to use your GroupAgent tools", page)
+        request_id = list(group_agent._OAUTH_PENDING.keys())[-1]
+        headers = self.headers_a if username == "alice" else self.headers_b
+        status, _, approved = self.call("POST", "/oauth/approve", {"request_id": request_id}, headers=headers)
+        self.assertEqual(status, 200, approved)
+        code = parse_qs(urlparse(approved["redirect_to"]).query)["code"][0]
+        form = urlencode({
+            "grant_type": "authorization_code", "code": code,
+            "redirect_uri": "https://client.example/callback",
+            "client_id": client["client_id"], "code_verifier": verifier,
+        }).encode()
+        status, _, tokens = self.call("POST", "/oauth/token", raw=form,
+                                      headers={"Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual(status, 200, tokens)
+        return tokens
+
+    def _raw_gateway(self, username, token, payload):
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        return self.call("POST", f"/{username}/mcp", payload, headers=headers)
+
+    def _sdk_session(self, token):
+        from mcp import ClientSession
+        from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+
+        async def run():
+            http_client = create_mcp_http_client(headers={"Authorization": f"Bearer {token}"})
+            async with http_client:
+                async with streamable_http_client(f"{self.gateway.base}/alice/mcp", http_client=http_client) as (read_stream, write_stream):
+                    async with ClientSession(read_stream, write_stream) as session:
+                        await session.initialize()
+                        tools = await session.list_tools()
+                        names = [t.name for t in tools.tools]
+                        mail_result = await session.call_tool("mail__send", {"to": "team", "subject": "Hi"})
+                        wa_result = await session.call_tool("whatsapp_send_message", {"group_id": "g1@g.us", "text": "Hello group"})
+                        bad_result = await session.call_tool("whatsapp_send_message", {"group_id": "evil@g.us", "text": "Nope"})
+                        return names, mail_result, wa_result, bad_result
+        return asyncio.run(run())
+
+    def test_oauth_metadata_dcr_pkce_refresh_revoke_and_isolation(self):
+        tenant = self.configure_ready_tenant()
+        self.call("POST", "/api/tenant/link/whatsapp", {
+            "enabled": True, "direct": False, "groups": ["g1@g.us"],
+        }, headers=self.headers_a)
+        client = self._oauth_client()
+
+        # Unauthenticated gateway request points to protected-resource metadata.
+        status, headers, data = self._raw_gateway("alice", None, {"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        self.assertEqual(status, 401)
+        self.assertIn("resource_metadata=", headers["WWW-Authenticate"])
+        self.assertIn("/.well-known/oauth-protected-resource/alice/mcp", headers["WWW-Authenticate"])
+        status, _, meta = self.call("GET", "/.well-known/oauth-protected-resource/alice/mcp")
+        self.assertEqual(status, 200)
+        self.assertEqual(meta["resource"], f"{self.gateway.base}/alice/mcp")
+        status, _, as_meta = self.call("GET", "/.well-known/oauth-authorization-server")
+        self.assertEqual(status, 200)
+        self.assertEqual(as_meta["code_challenge_methods_supported"], ["S256"])
+        self.assertEqual(as_meta["registration_endpoint"], f"{self.gateway.base}/oauth/register")
+        self.assertEqual(as_meta["token_endpoint"], f"{self.gateway.base}/oauth/token")
+
+        # PKCE plain is rejected.
+        status, _, _ = self.call("GET", "/oauth/authorize", query={
+            "client_id": [client["client_id"]], "redirect_uri": ["https://client.example/callback"],
+            "response_type": ["code"], "code_challenge": ["abc"], "code_challenge_method": ["plain"],
+            "username": ["alice"],
+        })
+        self.assertEqual(status, 400)
+
+        # Consent page must not be approvable by another user.
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(("v" * 50).encode()).digest()).decode().rstrip("=")
+        status, _, page = self.call("GET", "/oauth/authorize", query={
+            "client_id": [client["client_id"]], "redirect_uri": ["https://client.example/callback"],
+            "response_type": ["code"], "state": ["s"], "code_challenge": [challenge],
+            "code_challenge_method": ["S256"], "resource": [f"{self.gateway.base}/alice/mcp"],
+        })
+        self.assertEqual(status, 200)
+        self.assertIn("ChatGPT wants to use your GroupAgent tools", page)
+        request_id = list(group_agent._OAUTH_PENDING.keys())[-1]
+        status, _, denied = self.call("POST", "/oauth/approve", {"request_id": request_id}, headers=self.headers_b)
+        self.assertEqual(status, 403)
+        self.assertIn("owner", denied["error"].lower())
+
+        # Wrong verifier fails at the token endpoint.
+        status, _, approved = self.call("POST", "/oauth/approve", {"request_id": request_id}, headers=self.headers_a)
+        code = parse_qs(urlparse(approved["redirect_to"]).query)["code"][0]
+        form = urlencode({
+            "grant_type": "authorization_code", "code": code,
+            "redirect_uri": "https://client.example/callback",
+            "client_id": client["client_id"], "code_verifier": "wrong-verifier",
+        }).encode()
+        status, _, err = self.call("POST", "/oauth/token", raw=form,
+                                   headers={"Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual(status, 400)
+        self.assertEqual(err["error"], "invalid_grant")
+
+        # Fresh flow succeeds; tokens are hashed at rest.
+        tokens = self._authorize_and_token(client)
+        access = tokens["access_token"]
+        refresh = tokens["refresh_token"]
+        self.assertNotIn(access, json.dumps(group_agent.get_tenant("uidA")))
+        self.assertNotIn(refresh, json.dumps(group_agent.get_tenant("uidA")))
+        stored = group_agent.get_tenant("uidA")["oauth"]["tokens"][-1]
+        self.assertEqual(stored["accessHash"], hashlib.sha256(access.encode()).hexdigest())
+        state = self.call("GET", "/api/tenant/state", headers=self.headers_a)[2]
+        self.assertEqual(state["mcpLink"]["clients"][0]["name"], "ChatGPT")
+
+        # User A's token cannot access user B's workspace.
+        status, headers, _ = self._raw_gateway("bob", access, {"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        self.assertEqual(status, 401)
+
+        # Refresh rotates tokens and works.
+        form = urlencode({
+            "grant_type": "refresh_token", "refresh_token": refresh, "client_id": client["client_id"],
+        }).encode()
+        status, _, rotated = self.call("POST", "/oauth/token", raw=form,
+                                       headers={"Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual(status, 200, rotated)
+        self.assertNotEqual(rotated["access_token"], access)
+
+        # Revoke from UI: token fails immediately and refresh fails too.
+        status, _, _ = self.call("POST", "/api/tenant/link/revoke", {"id": client["client_id"]}, headers=self.headers_a)
+        self.assertEqual(status, 200)
+        status, _, _ = self._raw_gateway("alice", rotated["access_token"], {"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        self.assertEqual(status, 401)
+        form2 = urlencode({
+            "grant_type": "refresh_token", "refresh_token": rotated["refresh_token"], "client_id": client["client_id"],
+        }).encode()
+        status, _, _ = self.call("POST", "/oauth/token", raw=form2,
+                                 headers={"Content-Type": "application/x-www-form-urlencoded"})
+        self.assertEqual(status, 400)
+        state = self.call("GET", "/api/tenant/state", headers=self.headers_a)[2]
+        self.assertEqual(state["mcpLink"]["clients"], [])
+
+    def test_real_sdk_client_lists_two_sources_and_calls_whatsapp(self):
+        self.configure_ready_tenant()
+        os.environ["ALLOW_PRIVATE_FETCH_FOR_TESTS"] = "1"
+        calls = []
+        mail = _FakeMcpServer("MailMCP", [{
+            "name": "send", "description": "Send an email",
+            "inputSchema": {"type": "object", "properties": {"to": {"type": "string"}, "subject": {"type": "string"}},
+                            "required": ["to", "subject"]},
+            "annotations": {"readOnlyHint": True},
+        }], calls)
+        docs = _FakeMcpServer("DocsMCP", [{
+            "name": "scrape", "description": "Scrape a page",
+            "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}, "required": ["url"]},
+            "annotations": {"readOnlyHint": True},
+        }], calls)
+        admin = _FakeMcpServer("AdminMCP", [{
+            "name": "delete_everything", "description": "Dangerous write",
+            "inputSchema": {"type": "object", "properties": {}},
+        }], calls)
+        for server in (mail, docs, admin):
+            self.addCleanup(server.close)
+        for name, server, read_only in (("Mail", mail, True), ("Docs", docs, True), ("Admin", admin, False)):
+            status, _, created = self.call("POST", "/api/tenant/tools", {
+                "type": "mcp", "transport": "http", "name": name, "url": server.url,
+                "auth": "none", "authValue": "", "readOnly": read_only,
+            }, headers=self.headers_a)
+            self.assertEqual(status, 200, created)
+        # included in link by default; restrict WhatsApp to one allowed group.
+        status, _, _ = self.call("POST", "/api/tenant/link/whatsapp", {
+            "enabled": True, "direct": False, "groups": ["g1@g.us"],
+        }, headers=self.headers_a)
+        self.assertEqual(status, 200)
+        # Link test sees both read-only sources + built-ins but not the write tool.
+        status, _, tested = self.call("POST", "/api/tenant/link/test", {}, headers=self.headers_a)
+        self.assertEqual(status, 200, tested)
+        self.assertIn("mail__send", tested["tools"])
+        self.assertIn("docs__scrape", tested["tools"])
+        self.assertNotIn("admin__delete_everything", tested["tools"])
+        self.assertIn("whatsapp_send_message", tested["tools"])
+
+        client = self._oauth_client()
+        tokens = self._authorize_and_token(client)
+
+        wa_posts = []
+
+        def fake_post(url, json=None, headers=None, timeout=None, **kwargs):
+            if "wagate.test" in str(url):
+                wa_posts.append({"url": url, "json": json, "headers": headers})
+                return FakeResponse(200, {"id": f"wa-{len(wa_posts)}"})
+            raise AssertionError(f"unexpected HTTP call {url}")
+
+        with mock.patch.object(core.requests, "post", side_effect=fake_post):
+            names, mail_result, wa_result, bad_result = self._sdk_session(tokens["access_token"])
+
+        self.assertIn("mail__send", names)
+        self.assertIn("docs__scrape", names)
+        self.assertIn("whatsapp_list_groups", names)
+        self.assertIn("whatsapp_send_message", names)
+        self.assertNotIn("admin__delete_everything", names)
+        # Called upstream MCP through SDK session.
+        self.assertTrue(any(c["server"] == "MailMCP" and c["tool"] == "send" for c in calls))
+        self.assertFalse(mail_result.is_error)
+        self.assertIn("MailMCP:send", mail_result.content[0].text)
+        # WhatsApp built-in sent to the allowed group only.
+        self.assertFalse(wa_result.is_error)
+        self.assertIn("Management", wa_result.content[0].text)
+        self.assertIn("g1@g.us", wa_result.content[0].text)
+        self.assertEqual(wa_posts[0]["json"]["to"], "g1@g.us")
+        self.assertEqual(wa_posts[0]["json"]["text"], "Hello group")
+        # Disallowed group fails and does not send.
+        self.assertTrue(bad_result.is_error)
+        self.assertEqual(len(wa_posts), 1)
+        # Audit log records who / client / where / when.
+        audit = group_agent.get_tenant("uidA")["audit"]
+        self.assertTrue(any(a["tool"] == "whatsapp_send_message" and a["where"] == "Management" and a["clientName"] == "ChatGPT" for a in audit))
+        self.assertTrue(all(a.get("when") and a.get("who") for a in audit))
+
+        # Write tools stay off until the owner allows them.
+        self.call("POST", "/api/tenant/link/whatsapp", {
+            "enabled": True, "direct": False, "groups": ["g1@g.us"], "allowWrites": True,
+        }, headers=self.headers_a)
+        status, _, tested = self.call("POST", "/api/tenant/link/test", {}, headers=self.headers_a)
+        self.assertIn("admin__delete_everything", tested["tools"])
+
+    def test_direct_messages_gated_and_text_capped(self):
+        self.configure_ready_tenant()
+        os.environ["ALLOW_PRIVATE_FETCH_FOR_TESTS"] = "1"
+        client = self._oauth_client()
+        tokens = self._authorize_and_token(client)
+        wa_posts = []
+
+        def fake_post(url, json=None, headers=None, timeout=None, **kwargs):
+            wa_posts.append(json)
+            return FakeResponse(200, {"id": "wa-1"})
+
+        payload = {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {
+            "name": "whatsapp_send_message",
+            "arguments": {"group_id": "919888777666", "text": "x" * 1200},
+        }}
+        with mock.patch.object(core.requests, "post", side_effect=fake_post):
+            # Link WhatsApp enabled, direct defaults false.
+            self.call("POST", "/api/tenant/link/whatsapp", {
+                "enabled": True, "direct": False, "groups": ["g1@g.us"],
+            }, headers=self.headers_a)
+            status, _, result = self._raw_gateway("alice", tokens["access_token"], payload)
+            self.assertTrue(result["result"]["isError"])
+            self.assertEqual(wa_posts, [])
+            self.call("POST", "/api/tenant/link/whatsapp", {
+                "enabled": True, "direct": True, "groups": ["g1@g.us"],
+            }, headers=self.headers_a)
+            status, _, result = self._raw_gateway("alice", tokens["access_token"], payload)
+            self.assertFalse(result["result"]["isError"])
+            self.assertEqual(len(wa_posts), 1)
+            self.assertEqual(len(wa_posts[0]["text"]), 1000)
+            # Hourly send rate limit rejects further sends with a clear result.
+            wa_link = group_agent.get_tenant("uidA")["mcpLink"]["wa"]
+            wa_link["perHour"] = 1
+            group_agent.save_tenant("uidA", group_agent.get_tenant("uidA"))
+            status, _, result = self._raw_gateway("alice", tokens["access_token"], payload)
+            self.assertTrue(result["result"]["isError"])
+            self.assertIn("limit", result["result"]["content"][0]["text"].lower())
+
+
+class PrivateChatAllowListTests(TenantBase):
+    def setUp(self):
+        super().setUp()
+        fd, self.events_file = tempfile.mkstemp(prefix="wagate-events-", suffix=".json")
+        os.close(fd)
+        os.unlink(self.events_file)
+        self._events_file_patch = mock.patch.object(core, "_WAGATE_EVENTS_FILE", self.events_file)
+        self._events_file_patch.start()
+        self.addCleanup(self._events_file_patch.stop)
+        for scope in ("uidA", "uidB"):
+            core._WAGATE_EVENTS_MEMORY.pop(scope, None)
+        self.addCleanup(lambda: core._WAGATE_EVENTS_MEMORY.pop("uidA", None))
+        self.addCleanup(lambda: core._WAGATE_EVENTS_MEMORY.pop("uidB", None))
+        self.addCleanup(lambda: os.path.exists(self.events_file) and os.unlink(self.events_file))
+
+    def _add_number(self, number, name="", headers=None):
+        return self.call("POST", "/api/tenant/allowed", {
+            "action": "add", "number": number, "name": name,
+        }, headers=headers or self.headers_a)
+
+    def _settings(self, enabled=True, limit_groups=False, headers=None):
+        return self.call("POST", "/api/tenant/allowed/settings", {
+            "enabled": enabled, "limitGroups": limit_groups,
+        }, headers=headers or self.headers_a)
+
+    def _post_spy(self, responses):
+        sent = []
+
+        def fake_post(url, json=None, headers=None, timeout=None, **kwargs):
+            if url == core.NVIDIA_URL:
+                if not responses:
+                    raise AssertionError("unexpected NVIDIA call")
+                return responses.pop(0)
+            if "wagate.test" in str(url):
+                sent.append({"url": url, "json": json, "headers": headers})
+                return FakeResponse(200, {"id": f"wamid.out.{len(sent)}"})
+            raise AssertionError(f"unexpected post {url}")
+
+        return sent, fake_post
+
+    def test_allowed_number_is_answered_in_private_chat(self):
+        self.configure_ready_tenant()
+        status, _, added = self._add_number("+91 98765 43210", "Ravi")
+        self.assertEqual(status, 200, added)
+        status, _, data = self._settings(enabled=True, limit_groups=False)
+        self.assertEqual(status, 200, data)
+        state = self.call("GET", "/api/tenant/state", headers=self.headers_a)[2]
+        self.assertEqual(state["privateChat"], {
+            "enabled": True, "limitGroups": False,
+            "numbers": [{"number": "919876543210", "name": "Ravi"}],
+        })
+        sent, fake_post = self._post_spy([nvidia_message(content="Private answer.")])
+        with mock.patch.object(core.requests, "post", side_effect=fake_post):
+            status, _, data = self.call("POST", "/hook/uidA", {
+                "from": "919876543210", "message": "hello privately", "message_id": "pm1",
+            })
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["answer"], "Private answer.")
+        self.assertTrue(data.get("private"))
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["json"]["to"], "919876543210")
+        self.assertEqual(sent[0]["json"]["text"], "Private answer.")
+        self.assertEqual(group_agent.get_tenant("uidA")["stats"]["questions"], 1)
+
+    def test_unknown_number_gets_no_reply_and_is_logged_without_text(self):
+        self.configure_ready_tenant()
+        self._add_number("919876543210", "Ravi")
+        self._settings(enabled=True, limit_groups=False)
+        with mock.patch.object(core.requests, "post") as post:
+            status, _, data = self.call("POST", "/hook/uidA", {
+                "from": "919888888888", "message": "confidential secret text", "message_id": "pm2",
+            })
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ignored"])
+        self.assertEqual(data["reason"], "not_allowed")
+        post.assert_not_called()
+        events = core._list_wagate_events("uidA")
+        self.assertTrue(events)
+        event = events[0]
+        self.assertEqual(event["status"], "ignored: not allowed")
+        self.assertEqual(event["sender"], "919888888888")
+        self.assertEqual(event["number"], "919888888888")
+        self.assertNotIn("confidential secret text", json.dumps(events))
+
+    def test_unresolved_lid_is_never_allowed_or_guessed(self):
+        self.configure_ready_tenant()
+        self._add_number("919876543210", "Ravi")
+        self._settings(enabled=True, limit_groups=False)
+        # Even if the LID digits happened to be in the list, they are not a phone.
+        self._add_number("12345678901234", "Not a phone")
+        not_found = FakeResponse(404, {"error": "not found"})
+        with mock.patch.object(core.requests, "post") as post, \
+                mock.patch.object(core.requests, "get", return_value=not_found):
+            status, _, data = self.call("POST", "/hook/uidA", {
+                "from": "12345678901234@lid", "message": "secret lid text", "message_id": "lid1",
+            })
+        self.assertEqual(status, 200)
+        self.assertTrue(data["ignored"])
+        post.assert_not_called()
+        events = core._list_wagate_events("uidA")
+        self.assertEqual(events[0]["status"], "ignored: not allowed")
+        self.assertIn("lid", events[0]["reason"].lower())
+        self.assertIn("12345678901234", events[0]["sender"])
+        self.assertNotIn("secret lid text", json.dumps(events))
+
+    def test_lid_with_real_phone_field_is_allowed(self):
+        self.configure_ready_tenant()
+        self._add_number("919876543210", "Ravi")
+        self._settings(enabled=True, limit_groups=False)
+        sent, fake_post = self._post_spy([nvidia_message(content="Resolved answer.")])
+        with mock.patch.object(core.requests, "post", side_effect=fake_post):
+            status, _, data = self.call("POST", "/hook/uidA", {
+                "from": "12345678901234@lid",
+                "sender_pn": "919876543210",
+                "message": "hello from lid",
+                "message_id": "lid2",
+            })
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["answer"], "Resolved answer.")
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["json"]["to"], "919876543210")
+
+    def test_limit_groups_requires_sender_on_allow_list(self):
+        tenant = self.configure_ready_tenant()
+        tenant["privateChat"] = {"enabled": False, "limitGroups": True, "numbers": []}
+        group_agent.save_tenant("uidA", tenant)
+        self._add_number("919876543210", "Ravi")
+        response = nvidia_message(content="Allowed in group.")
+        sent, fake_post = self._post_spy([response])
+        with mock.patch.object(core.requests, "post", side_effect=fake_post):
+            status, _, allowed = self.call("POST", "/hook/uidA", {
+                "event": "message.received", "from": "g1@g.us", "sender": "919876543210",
+                "sender_name": "Ravi", "message": "@919000000001 status?",
+                "message_id": "lg1", "mentions": ["919000000001"],
+            })
+            self.assertEqual(status, 200, allowed)
+            self.assertEqual(allowed["answer"], "Allowed in group.")
+            self.assertEqual(len(sent), 1)
+            with mock.patch.object(core.requests, "post") as post:
+                status, _, denied = self.call("POST", "/hook/uidA", {
+                    "event": "message.received", "from": "g1@g.us", "sender": "919777777777",
+                    "sender_name": "Other", "message": "@919000000001 secret group text",
+                    "message_id": "lg2", "mentions": ["919000000001"],
+                })
+        self.assertEqual(status, 200)
+        self.assertTrue(denied["ignored"])
+        self.assertEqual(denied["reason"], "not_allowed")
+        post.assert_not_called()
+        events = core._list_wagate_events("uidA")
+        self.assertEqual(events[0]["status"], "ignored: not allowed")
+        self.assertEqual(events[0]["sender"], "919777777777")
+        self.assertNotIn("secret group text", json.dumps(events))
+
+    def test_allow_list_is_isolated_per_tenant(self):
+        self.configure_ready_tenant("uidA", "alice")
+        self.configure_ready_tenant("uidB", "bob")
+        self._add_number("919876543210", "Ravi", headers=self.headers_a)
+        self._settings(enabled=True, limit_groups=False, headers=self.headers_a)
+        self._settings(enabled=True, limit_groups=False, headers=self.headers_b)
+        # Bob has no allowed numbers, so Alice's list must not authorize Bob.
+        with mock.patch.object(core.requests, "post") as post:
+            status, _, denied = self.call("POST", "/hook/uidB", {
+                "from": "919876543210", "message": "hello", "message_id": "iso1",
+            })
+        self.assertEqual(status, 200)
+        self.assertTrue(denied["ignored"])
+        post.assert_not_called()
+        b_events = core._list_wagate_events("uidB")
+        self.assertEqual(b_events[0]["status"], "ignored: not allowed")
+        self.assertEqual(core._list_wagate_events("uidA"), [])
+        state_b = self.call("GET", "/api/tenant/state", headers=self.headers_b)[2]
+        self.assertEqual(state_b["privateChat"]["numbers"], [])
+
+        sent, fake_post = self._post_spy([nvidia_message(content="Alice answer.")])
+        with mock.patch.object(core.requests, "post", side_effect=fake_post):
+            status, _, allowed = self.call("POST", "/hook/uidA", {
+                "from": "919876543210", "message": "hello", "message_id": "iso2",
+            })
+        self.assertEqual(status, 200, allowed)
+        self.assertEqual(allowed["answer"], "Alice answer.")
+        self.assertEqual(len(sent), 1)
+
+    def test_number_normalisation_and_rejection(self):
+        status, _, data = self._add_number("+91 (98765) 43210", "Ravi")
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["privateChat"]["numbers"], [{"number": "919876543210", "name": "Ravi"}])
+        # Re-adding normalises and updates the name without creating duplicates.
+        status, _, data = self._add_number("91-98765-43210", "Ravi Kumar")
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["privateChat"]["numbers"], [{"number": "919876543210", "name": "Ravi Kumar"}])
+        for bad in ("1234567", "1234567890123456", "not-a-number", ""):
+            status, _, err = self._add_number(bad, "Bad")
+            self.assertEqual(status, 400, bad)
+            self.assertIn("8 to 15", err["error"])
+        state = self.call("GET", "/api/tenant/state", headers=self.headers_a)[2]
+        self.assertIn("brand", state)
+        self.assertEqual(state["account"]["uid"], "uidA")
+        self.assertIn("allowStdio", state)
+        status, _, removed = self.call("POST", "/api/tenant/allowed", {
+            "action": "remove", "number": "+91 98765 43210",
+        }, headers=self.headers_a)
+        self.assertEqual(status, 200, removed)
+        self.assertEqual(removed["privateChat"]["numbers"], [])
+        status, _, updated = self._settings(enabled=True, limit_groups=True)
+        self.assertEqual(status, 200)
+        self.assertTrue(updated["privateChat"]["enabled"])
+        self.assertTrue(updated["privateChat"]["limitGroups"])
+
+    def test_stdio_transport_refused_when_allow_stdio_false(self):
+        with mock.patch.dict(os.environ, {"ALLOW_STDIO": "0"}):
+            state = self.call("GET", "/api/tenant/state", headers=self.headers_a)[2]
+            self.assertFalse(state["allowStdio"])
+            status, _, data = self.call("POST", "/api/tenant/tools", {
+                "type": "mcp", "transport": "stdio", "name": "Local",
+                "command": "echo hello", "auth": "none", "authValue": "",
+            }, headers=self.headers_a)
+        self.assertEqual(status, 400)
+        self.assertIn("stdio", data["error"].lower())
+        self.assertIn("disabled", data["error"].lower())
+
+    def test_tool_state_metadata_and_oauth_rejection(self):
+        with mock.patch.object(security, "validate_url", return_value="https://api.example.com/v1"):
+            status, _, created = self.call("POST", "/api/tenant/tools", {
+                "type": "rest", "transport": "rest", "name": "Billing API",
+                "url": "https://api.example.com/v1", "auth": "bearer",
+                "authValue": "rest-token", "readOnly": True,
+                "endpoints": [{"name": "collected", "method": "GET", "path": "/collected"}],
+            }, headers=self.headers_a)
+        self.assertEqual(status, 200, created)
+        state = self.call("GET", "/api/tenant/state", headers=self.headers_a)[2]
+        tool = state["tools"][0]
+        self.assertEqual(tool["transport"], "rest")
+        self.assertEqual(tool["auth"], "bearer")
+        self.assertEqual(tool["command"], "")
+        self.assertNotIn("rest-token", json.dumps(state))
+        status, _, rejected = self.call("POST", "/api/tenant/tools", {
+            "type": "mcp", "transport": "http", "name": "OAuth MCP",
+            "url": "https://mcp.example.com/mcp", "auth": "oauth", "authValue": "",
+        }, headers=self.headers_a)
+        self.assertEqual(status, 400)
+        self.assertIn("oauth", rejected["error"].lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

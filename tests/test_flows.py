@@ -825,18 +825,24 @@ class HttpTests(unittest.TestCase):
         self.assertTrue(all("/send-group" not in call.args[0] for call in post.call_args_list))
         self.assertIn("invalid_characters", result["error"])
 
-    def test_wagate_post_rejects_group_recipient(self):
+    def test_wagate_post_allows_group_recipient(self):
+        sent = FakeResponse(200, {"id": "wamid.group.1"})
         with mock.patch.object(core, "WA_API_TOKEN", "wg-token"), \
                 mock.patch.object(core, "WA_API_URL", "https://wagate.test/v1"), \
-                mock.patch.object(core.requests, "post") as post:
+                mock.patch.object(core.requests, "post", return_value=sent) as post:
             result = core._wagate_post(
                 {"to": "120363000000000000@g.us", "text": "hi"},
                 device_id="dev_14211",
             )
-        self.assertFalse(result["ok"])
-        self.assertFalse(result["sent"])
-        self.assertEqual(result["stage"], "group")
-        post.assert_not_called()
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["sent"])
+        self.assertEqual(result["messageId"], "wamid.group.1")
+        post.assert_called_once()
+        self.assertEqual(
+            post.call_args.args[0],
+            "https://wagate.test/v1/devices/dev_14211/messages",
+        )
+        self.assertEqual(post.call_args.kwargs["json"]["to"], "120363000000000000@g.us")
 
     def test_wagate_post_does_not_lid_retry_without_flag(self):
         invalid = FakeResponse(400, {"error": "invalid_number: bad number"})
@@ -936,13 +942,15 @@ class RetrievalTests(unittest.TestCase):
 
     def test_recruiter_compensation_retrieval(self):
         core.set_active_agent("recruiter")
-        body = reply("what is the expected ctc and notice period")["replies"][0]["body"]
+        with mock.patch.object(core, "_groq_answer", return_value=None):
+            body = reply("what is the expected ctc and notice period")["replies"][0]["body"]
         self.assertIn("Notice period", body)
         self.assertIn("30 days", body)
 
     def test_freelance_service_retrieval(self):
         core.set_active_agent("freelance")
-        body = reply("do you build whatsapp chatbots")["replies"][0]["body"]
+        with mock.patch.object(core, "_groq_answer", return_value=None):
+            body = reply("do you build whatsapp chatbots")["replies"][0]["body"]
         self.assertIn("Freelance services", body)
 
     def test_kb_answer_is_conversational(self):

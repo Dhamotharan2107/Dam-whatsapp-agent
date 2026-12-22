@@ -1600,13 +1600,6 @@ def _wagate_post(payload: Dict[str, Any], device_id: Optional[str] = None,
             "stage": "device",
             "error": "No WaGate device ID configured or connected.",
         }
-    if _is_group_jid(str(payload.get("to") or "")):
-        return {
-            "ok": False,
-            "sent": False,
-            "stage": "group",
-            "error": "Group messages are disabled; replies are only sent to direct chats.",
-        }
     url = f"{WA_API_URL}/devices/{quote(str(device), safe='')}/messages"
 
     def attempt(send_payload: Dict[str, Any], post_url: Optional[str] = None) -> Dict[str, Any]:
@@ -2720,6 +2713,7 @@ def _claim_incoming(
     text: str = "",
     button: Optional[str] = None,
     extra_ids: Optional[List[str]] = None,
+    include_content: bool = True,
 ) -> bool:
     """Claim an incoming message by id and a short-lived content fingerprint."""
     scope_key = str(scope or "global").strip().lower() or "global"
@@ -2733,9 +2727,10 @@ def _claim_incoming(
             key = f"in:{scope_key}:id:{value}"
             if all(existing != key for existing, _ in keys):
                 keys.append((key, _MESSAGE_DEDUPE_TTL))
-    raw = f"{sender or ''}\x00{text or ''}\x00{button or ''}"
-    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
-    keys.append((f"in:{scope_key}:content:{digest}", _CONTENT_DEDUPE_TTL))
+    if include_content or not keys:
+        raw = f"{sender or ''}\x00{text or ''}\x00{button or ''}"
+        digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+        keys.append((f"in:{scope_key}:content:{digest}", _CONTENT_DEDUPE_TTL))
     for key, ttl in keys:
         if not _claim_local_seen(key, ttl):
             return False
@@ -2950,6 +2945,19 @@ def route(method: str, path: str, query: Dict[str, List[str]], body: bytes,
 
     if method == "OPTIONS":
         return 204, CORS_HEADERS, b""
+
+    # Multi-tenant group assistant + per-user MCP gateway routes.
+    try:
+        import group_agent
+        special = group_agent.handle_route(method, path, query, body, headers)
+        if special is not None:
+            return special
+    except Exception as exc:  # pragma: no cover - defensive boundary
+        import traceback
+        traceback.print_exc()
+        return 500, {**CORS_HEADERS, "Content-Type": "application/json"}, json.dumps(
+            {"ok": False, "error": f"server error: {str(exc)[:200]}"}
+        ).encode("utf-8")
 
     def respond(status: int, payload: Any) -> Tuple[int, Dict[str, str], bytes]:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")

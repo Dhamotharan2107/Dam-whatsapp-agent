@@ -1,191 +1,195 @@
-# dam-whatsapp-agent
+# DAM WhatsApp Group Assistant
 
-A small, deployable project that combines:
-
-1. **A visual, node-based workflow builder** for a multi-agent WhatsApp assistant.
-2. **A Vercel Python serverless API** with RAG over a profile knowledge base, WAGATE delivery and Groq replies.
-3. **A live chat UI** that talks to the same API, so switching the agent in the builder changes who answers the chat.
+A multi-tenant SaaS that turns a WhatsApp number into a company-aware group
+assistant, and exposes each user's tools to ChatGPT / Claude through one
+personal MCP link.
 
 ```
-WhatsApp ──▶ WAGATE ──▶ /api/webhook ──┐
-                                       ├─▶ active agent ─▶ RAG (profile / custom docs) ─▶ Groq
-Browser chat ─────────▶ /api/chat ─────┘                          │
-                                                                  └─▶ WAGATE send (text + numbered options)
-Builder ──────────────▶ /api/agent  (which agent is live)
+WhatsApp group
+     │  (WaGate webhook)
+     ▼
+/hook/<uid>  ──▶  tenant-scoped signature check, group allow-list,
+                   tag/reply trigger check, dedupe, rate limits,
+                   7-day group context (last 15 messages)
+     │
+     ▼
+NVIDIA agent loop (default nvidia/nemotron-3.5-lightning-30b-a3b)
+     │  unified tool layer: MCP servers (official mcp SDK) + REST APIs
+     │  write tools require explicit "yes" confirmation
+     ▼
+WaGate sends reply back to the group (split at ~3500 chars)
+
+ChatGPT / Claude ──OAuth 2.1 + PKCE──▶ /<username>/mcp (Streamable HTTP MCP)
+                                         ├─ upstream tools as source__tool
+                                         ├─ 5-minute tool cache
+                                         └─ WhatsApp built-ins + audit log
 ```
+
+The older single-agent workflow builder, chat demo and `/api/webhook` routes
+are still present for backwards compatibility. The product UI is now
+**`/console`** (`public/console.html`).
 
 ---
 
-## Quick start
+## 5-step setup
 
-```bash
-cd dam-whatsapp-agent
-cp .env.example .env          # optional — works without keys
-python3 dev_server.py         # http://localhost:3000
-```
+1. **Install dependencies locally**
 
-Open:
+   ```bash
+   cd dam-whatsapp-agent
+   python3 -m pip install -r requirements.txt
+   ```
 
-| Page | URL | What it does |
+2. **Configure environment**
+
+   ```bash
+   cp .env.example .env
+   python3 -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ```
+
+   Put the generated value in `APP_SECRET_KEY`, set `DATABASE_URL` to a Postgres
+   connection string and set `PUBLIC_BASE_URL` to your public origin. Add
+   `NVIDIA_API_KEY` if you want a server-wide default model key (tenants can also
+   save their own key in the console). In production `dev_server.py` does not
+   load `.env` automatically; export the variables or use Vercel project env vars.
+
+3. **Run locally or deploy**
+
+   ```bash
+   PORT=3000 python3 dev_server.py          # http://localhost:3000/console
+   # deploy:
+   npx vercel --prod
+   ```
+
+   On Vercel add the same environment variables in Project Settings. Static
+   files come from `public/`; `api/index.py` forwards `/api/*`, `/hook/*`,
+   `/oauth/*`, `/.well-known/*` and `/<username>/mcp` to the Python router.
+
+4. **Sign in and connect WhatsApp + AI**
+
+   Use the existing auth UI/API to register or log in, then open `http://localhost:3000/console`.
+   In **Settings**:
+
+   - Save the WaGate API URL, device ID and token. The console verifies the
+     token, encrypts it at rest and stores the bot number for mention matching.
+   - Save the NVIDIA API key (encrypted at rest), model, system prompt and
+     per-person / per-group hourly limits.
+
+   Copy the tenant webhook URL shown in the dashboard (`<PUBLIC_BASE_URL>/hook/<uid>`)
+   and register it with WaGate:
+
+   ```bash
+   curl -X PUT https://wagate.opendrap.website/v1/webhook \
+     -H "Authorization: Bearer $WAGATE_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"url":"https://your-app.vercel.app/hook/<uid>"}'
+   ```
+
+5. **Enable groups, add tools and connect your MCP link**
+
+   - In **Settings / Groups**, refresh and enable only the WhatsApp groups the
+     bot may answer. The bot only replies when tagged or when someone quotes a
+     bot-sent message; disabled groups and its own messages are ignored. Private
+     chats are off by default: enable private chat and add allowed phone numbers
+     (or enable **limitGroups** to require the same allow-list for group senders).
+   - In **Multi-MCP**, add Streamable HTTP / SSE MCP servers, local stdio
+     commands (only when `ALLOW_STDIO` is enabled) or REST APIs (base URL +
+     endpoints). Choose authentication `none` or `bearer` and store
+     `authValue`; secrets are encrypted. REST/MCP calls go through SSRF
+     validation and only public HTTPS endpoints are allowed.
+   - In **My MCP link**, copy `<PUBLIC_BASE_URL>/<username>/mcp`, choose which
+     tools are included and which WhatsApp groups/direct chats the MCP
+     WhatsApp built-ins may send to, then add it as a custom connector in
+     ChatGPT or Claude. The client discovers OAuth metadata, registers via
+     DCR, opens the owner consent page and receives PKCE-protected access and
+     refresh tokens. **Disconnect** revokes tokens immediately.
+
+---
+
+## Behaviour and safety rules
+
+- **Strict tenant isolation**: every webhook, API call, tool credential, OAuth
+  token, group list and audit entry is scoped by user id. Credentials are
+  `X-User-Id` + `X-Session-Token` (or the existing session body fields).
+- **Incoming `/hook/<tenant>`**: verifies the raw-body signature
+  (`WAGate-Signature`/`X-Wagate-Signature`/`X-Signature`) first, then applies
+  the tenant's private-chat/allow-list policy. Ignores disabled groups,
+  own/echo messages and duplicate message ids, stores up to 7 days of group
+  messages, and feeds the last 15 into the model.
+- **Private chats and allow-list (per tenant)**: private messages are answered
+  only when `privateChat.enabled` is true **and** the sender's phone number is
+  in that tenant's allowed list. Unauthorized numbers receive no reply and no
+  outbound send; the event log records `"ignored: not allowed"` with the number
+  (and reason) but never the message text. Numbers are stored as digits with
+  country code (8–15 digits accepted; shorter or longer values are rejected).
+  When `privateChat.limitGroups` is true, group messages from senders not on
+  the allow-list are ignored the same way; when false, existing group rules
+  apply. The allow-list never blocks the MCP gateway or `/api/tenant/ask`.
+- **LID senders**: WhatsApp LID identifiers (e.g. `…@lid` or bare 14–15 digit
+  IDs) are never guessed into phone numbers. The real phone is taken only from
+  a real phone field in the WaGate payload or resolved through WaGate
+  contacts/check endpoints; if it cannot be resolved, the sender is treated as
+  not allowed and the reason is logged.
+- **Triggering**: answer only when the bot is mentioned (payload mentions or
+  `@<bot number>` in text) or when the message quotes a message id the bot
+  previously sent. Confirmation replies (`yes`) for a pending write action also
+  trigger.
+- **Rate limits**: configurable per-person and per-group hourly limits. When a
+  limit is hit the group gets one notice per hour per bucket, not a reply to
+  every message.
+- **Agent loop**: bounded tool rounds (6), 40s time budget and 8 KB tool result
+  truncation. NVIDIA calls use `stream: false` and
+  `chat_template_kwargs: {"enable_thinking": false}`. Tool output is treated as
+  untrusted data.
+- **Write tools**: MCP tools without `readOnlyHint` and non-GET REST endpoints
+  require an explicit reply starting with `yes`; confirmation names the tool and
+  arguments. Setting confirmation to `off` blocks writes entirely. The MCP
+  gateway never exposes write tools unless the owner explicitly allows writes.
+- **Secrets**: WaGate tokens, NVIDIA keys, tool auth values and webhook secrets
+  are encrypted with Fernet (`APP_SECRET_KEY`). OAuth access/refresh tokens are
+  stored only as SHA-256 hashes.
+- **SSRF**: tenant-supplied REST/MCP URLs must be HTTPS public addresses;
+  loopback, private, link-local, reserved and credential-bearing URLs are
+  rejected, including on redirects.
+- **Replies** are split into chunks of roughly 3500 characters.
+- **MCP gateway** `/<username>/mcp` uses MCP Streamable HTTP JSON-RPC, exposes
+  upstream tools as `<source>__<tool>`, caches tool lists for 5 minutes, and
+  provides WhatsApp built-ins (`whatsapp_send_message`, `whatsapp_list_groups`,
+  etc.) limited by the owner's allowed groups/direct flag, 1000-character limit
+  and hourly caps. Every WhatsApp send is written to the tenant audit log.
+- **OAuth 2.1**: `/.well-known/oauth-protected-resource/<username>/mcp`,
+  `/.well-known/oauth-authorization-server`, dynamic client registration
+  (`/oauth/register`), `/oauth/authorize` consent page, PKCE S256
+  `/oauth/token` with refresh rotation, and owner-side revocation from the
+  console.
+
+---
+
+## Console API summary
+
+All `/api/tenant/*` routes require a valid session and operate on the caller's
+tenant only.
+
+| Method | Route | Purpose |
 | --- | --- | --- |
-| Landing | `http://localhost:3000/` | Links to both apps |
-| Workflow builder | `http://localhost:3000/workflow-builder.html` | Drag-and-drop nodes, demo toggles, add/edit/delete agents |
-| Chat demo | `http://localhost:3000/chat-ui.html` | Real conversation with the active agent |
+| GET | `/api/tenant/state` | Dashboard state (no secrets): includes `privateChat`, `brand`, `account`, `allowStdio`, and per-tool `transport`/`auth`/`command` |
+| POST | `/api/tenant/whatsapp` | Save/verify WaGate URL, device and token |
+| POST | `/api/tenant/groups`, `/groups/refresh` | Enable groups / fetch from WaGate |
+| POST | `/api/tenant/allowed` | `{action:'add'\|'remove', number, name?}` edit allowed numbers |
+| POST | `/api/tenant/allowed/settings` | `{enabled, limitGroups}` private-chat settings |
+| POST | `/api/tenant/tools` | Add MCP (`http`/`sse`/`stdio`) or `rest` connection; accepts `transport`, `auth` (`none`\|`bearer`), `authValue`, `command` |
+| POST | `/api/tenant/tools/test`, `/tool/toggle`, `/delete` | Reconnect/list tools (`{ok, toolCount, tools}`) / manage connections |
+| POST | `/api/tenant/link/tool`, `/link/whatsapp`, `/link/revoke`, `/link/test` | Configure MCP link |
+| POST | `/api/tenant/model` | Model, prompt, limits, confirmation mode, API key |
+| POST | `/api/tenant/ask` | Test the agent from the console chat |
 
-No API key? The bot falls back to **knowledge-base answers**, so the booking flow, menus and switching still work end to end.
+`stdio` connections are refused unless the self-hosted `ALLOW_STDIO` setting is
+enabled (off by default). Upstream MCP OAuth (`auth:'oauth'`) is not supported
+yet and returns a clear error; use a bearer token for now.
 
-Deploy:
-
-```bash
-npx vercel --prod
-```
-
-Add the environment variables from `.env.example` in the Vercel project settings. Static pages are served from `public/`, Python functions from `api/`. `vercel.json` adds the friendly routes `/builder` and `/chat`.
-
----
-
-## Demo script (the requested behaviour)
-
-1. Open the builder. **Recruiter** is live; Freelance is dimmed with `OFF`.
-2. Watch the green dashed arrow: it runs from the WhatsApp inbox to the Recruiter node.
-3. Click **Freelance** (card or the large demo toggle) → Freelance becomes `LIVE`, Recruiter goes `OFF`.
-4. Open the chat → the header says **Freelance Agent** and the greeting is project-focused.
-5. In the chat, type `stop freelance and use recruiter` → the bot acknowledges the switch and the recruiter greeting appears. The builder syncs on its next refresh/sync.
-6. In the builder, click **Recruiter** again → back to hiring answers.
-
-Only one agent ever answers. If a visitor asks about another domain, the live agent offers a switch button instead of answering out of character.
-
----
-
-## What's in the box
-
-```
-dam-whatsapp-agent/
-├── api/
-│   ├── index.py        # GET  /api        health + config flags
-│   ├── agent.py        # GET/POST /api/agent   list agents, flip the live one
-│   ├── chat.py         # GET/POST /api/chat    web chat transport
-│   └── webhook.py      # GET/POST /api/webhook WAGATE verification + messages
-├── knowledge/
-│   └── profile.md      # personal RAG knowledge base
-├── core.py             # config, KB loading, agents, booking flow, RAG, routing, HTTP router
-├── dev_server.py       # local static server + API, loads .env
-├── public/
-│   ├── index.html
-│   ├── workflow-builder.html
-│   └── chat-ui.html
-├── vercel.json
-├── requirements.txt
-└── .env.example
-```
-
-### Builder features
-
-- **Two default agents** — Recruiter and Freelance. Recruiter is live on first load.
-- **Single-active invariant** — activating a node deactivates the others. Clicking the live node keeps it live (no accidental empty inbox).
-- **Drag & drop** — pointer-based, works with mouse and touch, stays inside the canvas, positions persist in `localStorage`.
-- **Add agent** — name, type (recruiter / freelance / support / sales / custom), emoji, accent colour, description, routing keywords and greeting. Custom agents are registered with the API so the chat can actually use them.
-- **Edit / delete** — inline modal, delete confirmation, at least one agent is always kept.
-- **Connection lines** — SVG bezier arrows from the WhatsApp inbox to each agent; the live path is animated and green.
-- **Demo mode** — large ON/OFF toggles at the top, plus a live WhatsApp-style preview you can type into.
-- **Backend sync** — status panel, API base setting, custom agents registered on create, active agent pushed on every switch.
-- **Import / export / reset / tidy**, keyboard support (`N` new agent, `Del` delete focused node, arrows move a focused node), toasts instead of `alert()`.
-
-### Chat features
-
-- Header shows the live agent (icon, name, online state) and opens an agent switcher backed by `/api/agent`.
-- Quick-reply chips come from the API, typing indicator, timestamps, link detection.
-- Settings dialog for API base URL + demo user id (persisted).
-- If the API is unreachable it degrades to local demo replies and shows a banner with **Retry**.
-
-### Agents and knowledge
-
-| Agent | Knowledge | Example flows |
-| --- | --- | --- |
-| Recruiter | Profile KB | skills, experience, CTC/notice, interview scheduling |
-| Freelance | Profile KB | services, past work, stack, quote intake |
-
-The built-in knowledge base is a markdown file: `knowledge/profile.md`. Edit it directly and restart the dev server. If the file is missing, `core.py` falls back to a short inline summary so the bot still answers. Additional documents can be uploaded in the workflow builder for per-agent RAG.
-
-Retrieval is a dependency-free BM25-lite index (`KnowledgeBase`), so no vector database or extra package is needed on the serverless runtime. It stems plurals, expands everyday wording through a small synonym map (`timings → hours`, `booking → appointment`, `fees → consultation`), and boosts section headings so "Sunday timings" lands on `Hours:` instead of the address block. Low-confidence matches hand off to a human instead of returning an unrelated chunk. Swapping in Chroma/FAISS only requires changing `KNOWLEDGE`.
-
----
-
-## API
-
-### `GET /api/agent`
-
-```json
-{
-  "ok": true,
-  "active": "recruiter",
-  "agents": [{ "id": "recruiter", "name": "Recruiter Agent", "icon": "💼", "accent": "#3b82f6", "quickReplies": [] }],
-  "storage": "memory",
-  "config": { "groq": false, "wagate": false }
-}
-```
-
-### `POST /api/agent`
-
-```bash
-# flip the live agent
-curl -X POST localhost:3000/api/agent -H 'Content-Type: application/json' \
-  -d '{"active":"recruiter"}'
-
-# register/update custom agents (the builder does this automatically)
-curl -X POST localhost:3000/api/agent -H 'Content-Type: application/json' \
-  -d '{"active":"support","agents":[{"id":"support","name":"Support Agent","icon":"🎧",
-       "description":"Orders and refunds","keywords":["refund","order"],
-       "quickReplies":[{"title":"Track order"},{"title":"Refund"}]}]}'
-```
-
-### `POST /api/chat`
-
-```bash
-curl -X POST localhost:3000/api/chat -H 'Content-Type: application/json' \
-  -d '{"from":"demo","text":"I need an appointment"}'
-```
-
-Response:
-
-```json
-{
-  "ok": true,
-  "agent": { "id": "recruiter", "name": "Recruiter Agent", "icon": "💼" },
-  "replies": [
-    { "type": "text", "body": "Sure, let's book it. What is the patient's full name?" }
-  ],
-  "engine": "flow",
-  "switched": false,
-  "active": "recruiter",
-  "booking": false
-}
-```
-
-`GET /api/chat?from=demo&text=hello` works too, for quick smoke tests. `{"reset": true}` clears the session and returns the agent greeting.
-
-### `GET/POST /api/webhook`
-
-- `GET` is the legacy Meta-style verification endpoint (`hub.verify_token` vs `WA_WEBHOOK_SECRET`). WaGate does not need it.
-- `POST` accepts WaGate events (`{"event":"message.received","from":"919...","message":"hi"}`) plus Meta Cloud API shapes. Duplicate message ids are ignored.
-- Duplicate deliveries are collapsed using the message id (with a nested `wamid` / content fallback) in Postgres/Redis so retries do not trigger multiple replies. Outgoing echoes (`fromMe`) are ignored.
-- Group, broadcast, status and newsletter messages are ignored; replies are only sent to 1:1 chats.
-- When `WA_WEBHOOK_SECRET` is set, every POST must carry a valid `X-Signature` HMAC-SHA256 of the raw body, otherwise the API returns `401`.
-
-Connect WaGate after deploying:
-
-```bash
-curl -X PUT https://wagate.opendrap.website/v1/webhook \
-  -H "Authorization: Bearer $WA_API_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"url":"https://your-app.vercel.app/api/webhook"}'
-```
-
-WaGate sends native quick replies only through templates. This project keeps things dependency-free: buttons are delivered as numbered text options (`1. Book appointment`), and a numeric reply is mapped back to the original button id.
-
-### `GET /api`
-
-Health, active agent, agent ids, and which integrations are configured.
+Legacy endpoints (`/api/agent`, `/api/chat`, `/api/webhook`, `/api/wagate`,
+`/api/knowledge`, etc.) and the old `workflow-builder.html` / `chat-ui.html`
+pages remain for the original single-user demo and test suite.
 
 ---
 
@@ -193,49 +197,52 @@ Health, active agent, agent ids, and which integrations are configured.
 
 | Variable | Required | Purpose |
 | --- | --- | --- |
-| `NVIDIA_API_KEY` | no | build.nvidia.com key (`nvapi-...`). Takes priority over a saved Groq key. |
-| `NVIDIA_MODEL` | no | Default `nvidia/nemotron-3.5-lightning-30b-a3b`. |
-| `NVIDIA_MEDIA_MODEL` | no | Model for voice notes and photos. Default `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning`. |
-| `AUTO_TEMPLATES` | no | Templates the bot may send, as `name: when to send; name2: when to send`. |
-| `NVIDIA_TOOL_MODEL` | no | Model that picks the agent and template. |
-| `GROQ_API_KEY` | no | Enables LLM replies. Without it, answers come from the KB. |
-| `GROQ_MODEL` | no | Default `meta-llama/llama-3.1-8b-instant`. |
-| `WA_API_URL` | no | WaGate API base. Default `https://wagate.opendrap.website/v1`. |
-| `WA_API_TOKEN` | for WhatsApp | Organization token from WaGate → API keys. |
-| `WA_DEVICE_ID` | no | Device ID or name. Blank = first connected device. |
-| `WA_WEBHOOK_SECRET` | yes for webhook | Secret for `X-Signature` HMAC verification. |
-| `VERIFY_TOKEN` | no | Legacy Meta-style `hub.verify_token` value. |
-| `OWNER_NUMBER` | no | Receives booking requests and handoffs. |
-| `DEFAULT_AGENT` | no | Agent live on a cold boot. Default `recruiter`. |
-| `UPSTASH_REDIS_REST_URL` / `_TOKEN` | no | Shares the active agent + custom agents across serverless instances. |
-
-### State and production notes
-
-- Without Redis the active agent and custom agents live in **module memory**. Vercel may route requests to different instances, which can make the builder and chat disagree after a cold start. Set the Upstash variables for stable behaviour.
-- Chat sessions (booking progress, short history) are always in memory with a 2-hour TTL. For production, move `_session()` to Redis or a database.
-- The builder works fully offline as a local demo; the sync panel tells you when the API is unreachable.
-- `POST /api/agent` is intentionally unauthenticated for the demo. Add an admin token before exposing it publicly.
-- WhatsApp interactive buttons are capped at 3; the web UI shows all quick replies.
+| `DATABASE_URL` | production | Postgres connection string for users, tenant state, dedupe and OAuth state. Without it state is in-memory (lost on restart). `POSTGRES_URL` and `AIVEN_DATABASE_URL` are also accepted. |
+| `APP_SECRET_KEY` | production | Secret used to derive the Fernet key encrypting tenant secrets. `SECRET_KEY` is accepted as a fallback; never run production with the default. |
+| `PUBLIC_BASE_URL` | production | Public origin used to build webhook, MCP and OAuth URLs. Defaults to the old Vercel demo URL if unset. |
+| `NVIDIA_API_KEY` | optional | Server-wide default NVIDIA key; a tenant key saved in the console takes priority. |
+| `NVIDIA_MODEL` | no | Group agent model; default `nvidia/nemotron-3.5-lightning-30b-a3b`. |
+| `NVIDIA_MEDIA_MODEL` | no | Model for legacy voice/photo handling. |
+| `WA_API_URL` | no | Default WaGate API base (tenants can override). |
+| `WA_API_TOKEN`, `WA_DEVICE_ID` | legacy | Credentials for the old single-tenant `/api/webhook` flow. |
+| `WA_WEBHOOK_SECRET` | recommended | Global webhook signing fallback for `/hook/<tenant>` and legacy `/api/webhook` (`WAGATE_WEBHOOK_SECRET` also accepted). Tenants can store their own in state. |
+| `WA_BOT_NUMBER` | optional | Global fallback for the bot's own number when matching @mentions. |
+| `ALLOW_STDIO` | no | `1` enables local stdio MCP commands for tenant connections. Default off. |
+| `GROQ_API_KEY`, `GROQ_MODEL` | legacy | Old `/api/chat` and `/api/webhook` retrieval provider. |
+| `OWNER_NUMBER`, `DEFAULT_AGENT`, `AUTO_TEMPLATES`, `NVIDIA_TOOL_MODEL` | legacy | Old single-agent WhatsApp demo settings. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | optional | Shared state for the legacy builder/chat. |
+| `ALLOW_PRIVATE_FETCH_FOR_TESTS` | tests only | `1` allows localhost/HTTP fake upstreams in the test suite. Never enable in production. |
 
 ---
 
 ## Tests
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -m unittest discover -s tests
 ```
 
-The suite exercises the router directly (no server needed): greeting, switching via natural language, button payloads, recruiter/freelance answers, knowledge-base retrieval ranking, low-confidence handoff, custom agent registration, and webhook parsing.
+The suite covers tenant isolation, encryption at rest, SSRF blocking, REST/MCP
+tool conversion, the bounded NVIDIA loop with confirmation gating, group
+trigger rules/context/rate limits, private-chat allow-list behaviour
+(authorized/unknown/unresolved LID senders, `limitGroups`, tenant isolation,
+number normalization/rejection), stdio refusal when `ALLOW_STDIO` is off,
+webhook signatures, OAuth PKCE/refresh/revocation, and the MCP gateway through
+the real `mcp` Python SDK client.
 
----
+## Known external checks still unverified locally
 
-## Fixed from the original files
-
-The attached `workflow-builder.html` had a few blockers that made it non-functional; this rebuild addresses them:
-
-- Node markup wrote `style="left:…"` **inside the class attribute**, so nodes were never positioned.
-- HTML5 `dragstart` was used on plain `<div>`s without `draggable`, so drag & drop never fired; positions were also calculated from the wrong element.
-- Connection lines were redrawn inside a `forEach` during render, using bounding boxes before layout settled.
-- Demo toggles were hard-coded to three agents and `alert()`-driven; deleting nodes could leave `activeAgent` pointing at nothing.
-- `chat-ui.html` never rendered a bot reply (it only logged the `{ok:true}` response) and called a webhook endpoint that returns no message body.
-- The Python file had no clinic agent, no `/api/chat`, no single-agent state, and its webhook used a framework-style `handler(request)` instead of a Vercel `handler` class.
+- The exact WaGate real-world group webhook payload shape, mention field names
+  and quoted-message format. The parser accepts several flat/nested/Meta
+  shapes and records recent payload previews in tenant state (`payloadPreviews`
+  / server stdout) to make field adjustments easy; verify with a real group
+  message after connecting WaGate.
+- Which exact WaGate payload field carries the real sender phone number for a
+  LID/private message (`sender_pn`/`participant_pn`/similar are scanned, but
+  the live field name is not confirmed) and the real response shape of the
+  WaGate contacts/check endpoints used for LID resolution. Without a live
+  WaGate credential, LID resolution is best-effort and unresolved LIDs are
+  safely treated as not allowed.
+- Whether ChatGPT and Claude's hosted connectors accept this OAuth/MCP
+  implementation end to end. Local tests cover discovery, DCR, consent, PKCE,
+  refresh, revocation and SDK Streamable HTTP calls, but the hosted clients
+  cannot be exercised offline.

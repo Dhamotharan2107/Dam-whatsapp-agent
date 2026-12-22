@@ -50,8 +50,13 @@ class DevHandler(SimpleHTTPRequestHandler):
 
     # -- helpers ---------------------------------------------------------
     def _is_api_path(self) -> bool:
-        return self.path == "/api" or self.path.startswith("/api/") or bool(
-            re.match(r"^/uid[a-z0-9]+/webhook/?", self.path, re.IGNORECASE)
+        raw = self.path.split("?", 1)[0]
+        return (
+            raw == "/api"
+            or raw.startswith(("/api/", "/hook/", "/oauth/", "/.well-known/"))
+            or raw == "/console"
+            or bool(re.match(r"^/uid[a-z0-9]+/webhook/?", raw, re.IGNORECASE))
+            or bool(re.match(r"^/[^/]+/mcp/?$", raw))
         )
 
     def _api(self, method: str) -> None:

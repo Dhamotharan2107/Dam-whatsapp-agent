@@ -31,10 +31,10 @@ def _original_path(environ):
     """Prefer the pre-rewrite path when Vercel forwards to /api/index."""
     for key in ("HTTP_X_VERCEL_ORIGINAL_PATH", "HTTP_X_VERCEL_REWRITE_PATH", "HTTP_X_ORIGINAL_PATH"):
         value = environ.get(key)
-        if value and (value.startswith("/api/") or "/webhook" in value):
+        if value and (value.startswith(("/api/", "/hook/", "/oauth/", "/.well-known/")) or "/webhook" in value or value.endswith("/mcp") or value == "/console"):
             return value.split("?", 1)[0]
     uri = environ.get("REQUEST_URI") or ""
-    if uri and (uri.startswith("/api/") or "/webhook" in uri):
+    if uri and (uri.startswith(("/api/", "/hook/", "/oauth/", "/.well-known/")) or "/webhook" in uri or uri.split("?", 1)[0].endswith("/mcp") or uri.split("?", 1)[0] == "/console"):
         return uri.split("?", 1)[0]
     return environ.get("PATH_INFO", "/") or "/"
 
@@ -68,7 +68,12 @@ def application(environ, start_response):
     path = _original_path(environ)
     if path == "/" or path == "/api" or path == "/api/index":
         return _core(environ, start_response)
-    if path.startswith("/api/") or re.match(r"^/uid[a-z0-9]+/webhook/?$", path, re.IGNORECASE):
+    if (
+        path.startswith(("/api/", "/hook/", "/oauth/", "/.well-known/"))
+        or re.match(r"^/uid[a-z0-9]+/webhook/?$", path, re.IGNORECASE)
+        or re.match(r"^/[^/]+/mcp/?$", path)
+        or path == "/console"
+    ):
         return _core(environ, start_response)
 
     # Anything else is handled by Vercel's static file layer; return a clean 404

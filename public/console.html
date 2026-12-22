@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DAM WhatsApp Agent</title>
+<style>
+:root{--bg:#f6f9fb;--card:#fff;--ink:#0f172a;--mute:#64748b;--line:#e4eaf0;--g:#0f9d73;--g2:#0a7a59;--tint:#e8f7f1;--bad:#c2410c;--r:22px;--sh:0 10px 30px -14px rgba(15,60,50,.25);color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0c1311;--card:#131c19;--ink:#e8f0ec;--mute:#8da39a;--line:#233029;--g:#2cc593;--g2:#1fa57a;--tint:#14302a;--bad:#fb923c;--sh:none;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,ui-sans-serif,system-ui,"Segoe UI",sans-serif}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--card) 90%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:22px;padding:14px 5vw}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700}
+.logo i{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--g),var(--g2));color:#fff;display:grid;place-items:center;font-style:normal;box-shadow:0 6px 14px -4px var(--g)}
+nav{display:flex;gap:4px;flex:1;overflow:auto}
+nav button,.pill{font:inherit;font-weight:600;font-size:14px;border:0;background:none;color:var(--mute);padding:8px 14px;border-radius:99px;cursor:pointer;white-space:nowrap}
+nav button.on{background:var(--tint);color:var(--g2)}
+.pill{border:1px solid var(--line);background:var(--card);color:var(--ink)}
+main{max-width:1180px;margin:0 auto;padding:32px 5vw 70px}
+section{display:none}section.on{display:block}
+h1{font-size:clamp(28px,4vw,44px);line-height:1.1;letter-spacing:-.02em;margin:0 0 8px}h2{font-size:17px;margin:0}
+.eyebrow{color:var(--g);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.sub{color:var(--mute);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:24px;box-shadow:var(--sh);margin-bottom:18px}
+.hero{position:relative;overflow:hidden;padding:34px}
+.hero:before{content:"";position:absolute;right:-90px;top:-110px;width:380px;height:380px;border-radius:50%;background:radial-gradient(var(--tint),transparent 68%)}
+.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:18px;align-items:start}.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 18px}
+.stat b{font-size:26px;color:var(--g);display:block;line-height:1.2}.stat span{font-size:12px;color:var(--mute);font-weight:600}
+.flow{display:flex;align-items:center;margin-top:26px;position:relative}
+.node{flex:none;width:132px;text-align:center}
+.node i{display:grid;place-items:center;width:62px;height:62px;margin:0 auto 8px;border-radius:20px;background:var(--card);border:2px solid var(--line);font-style:normal;font-weight:800;color:var(--mute);position:relative}
+.node.ok i{border-color:var(--g);color:var(--g2);background:var(--tint)}
+.node.ok i:after{content:"";position:absolute;right:-4px;top:-4px;width:14px;height:14px;border-radius:50%;background:var(--g);border:3px solid var(--card)}
+.node small{display:block;color:var(--mute);font-size:12px}
+.wire{flex:1;height:2px;background:var(--line);position:relative;overflow:hidden;min-width:30px}
+.wire:after{content:"";position:absolute;top:-1px;width:44px;height:4px;border-radius:4px;background:linear-gradient(90deg,transparent,var(--g));animation:run 2.2s linear infinite}
+@keyframes run{from{left:-44px}to{left:100%}}
+.row{display:flex;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);font-size:14px}.row span{color:var(--mute)}.row b{text-align:right;overflow-wrap:anywhere}
+.hook{margin-top:16px;border:1.5px dashed color-mix(in srgb,var(--g) 50%,transparent);background:var(--tint);border-radius:16px;padding:14px;font-size:13px}
+.hook code{display:block;font:12.5px ui-monospace,Menlo,monospace;color:var(--g2);margin:4px 0 12px;overflow-wrap:anywhere}
+.btn{font:inherit;font-weight:700;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:10px 18px;cursor:pointer}
+.btn.p{background:var(--g);border-color:var(--g);color:#fff;box-shadow:0 10px 20px -10px var(--g)}.btn.w{width:100%}.btn.s{padding:5px 12px;font-size:13px}
+label{display:block;font-size:11.5px;font-weight:700;color:var(--mute);letter-spacing:.05em;text-transform:uppercase;margin:14px 0 6px}
+input,select,textarea{width:100%;font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
+:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.item{display:flex;align-items:center;gap:12px;padding:14px 0;border-top:1px solid var(--line);flex-wrap:wrap}.item:first-of-type{border-top:0}
+.item>div{flex:1;min-width:160px}.item small{display:block;color:var(--mute);overflow-wrap:anywhere}
+.tag{font-size:11px;font-weight:700;padding:2px 9px;border-radius:99px;background:var(--tint);color:var(--g2)}.tag.n{background:var(--bg);color:var(--mute);border:1px solid var(--line)}.tag.bad{background:transparent;color:var(--bad);border:1px solid var(--bad)}
+.empty{border:1.5px dashed var(--line);border-radius:16px;padding:26px;text-align:center;color:var(--mute)}.empty b{display:block;color:var(--ink)}
+.sw{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);font-weight:600;text-transform:none;letter-spacing:0;margin:0}.sw input{width:auto}
+.url{display:flex;gap:8px}.url input{font:14px ui-monospace,Menlo,monospace;background:var(--card)}
+.linkhero{background:linear-gradient(135deg,var(--g2),var(--g));color:#fff;border:0}.linkhero .sub,.linkhero label{color:#d7f5ea}.linkhero .btn{border-color:#fff3}
+.how{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.how div{border:1px solid var(--line);border-radius:16px;padding:16px;font-size:14px;color:var(--mute)}.how b{display:block;color:var(--ink);margin-bottom:4px}
+.chat{display:flex;flex-direction:column;gap:8px;margin-top:16px}.m{max-width:80%;padding:10px 14px;border-radius:16px;background:var(--bg);border:1px solid var(--line);white-space:pre-wrap}.m.me{align-self:flex-end;background:var(--g);border-color:var(--g);color:#fff}
+.call{font:12.5px ui-monospace,Menlo,monospace;color:var(--g2);border-left:3px solid var(--g);padding:1px 10px}
+.banner{background:var(--tint);border:1px dashed var(--g);border-radius:14px;padding:9px 14px;margin-bottom:18px;font-size:13px}
+#toast{position:fixed;bottom:22px;right:22px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none}#toast.on{opacity:1}
+@media(max-width:820px){.grid,.two,.how{grid-template-columns:1fr}.g3{grid-template-columns:1fr 1fr 1fr}header{gap:10px;padding:10px 4vw}.logo span{display:none}.node{width:88px}.hide{display:none}}
+@media(prefers-reduced-motion:reduce){.wire:after{animation:none}*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo"><i>D</i><span id="brand">DAM WhatsApp Agent</span></div>
+  <nav aria-label="Pages">
+    <button data-p="dash" class="on">Dashboard</button><button data-p="mcp">Multi-MCP</button><button data-p="link">My MCP link</button><button data-p="chat">Chat</button><button data-p="set">Settings</button>
+  </nav>
+  <a class="pill" href="/logout" style="text-decoration:none">Logout</a>
+</header>
+<main>
+<div id="demo" class="banner" hidden>Preview mode: the server is not reachable, so changes stay in this page only.</div>
+
+<section id="dash" class="on">
+  <div class="card hero">
+    <div class="eyebrow">Workspace overview</div>
+    <h1 id="hi">Welcome back</h1>
+    <p class="sub" style="margin:0">Your team asks in WhatsApp. The assistant answers with your tools.</p>
+    <div class="flow" aria-label="How a question flows">
+      <div class="node" id="nWa"><i>WA</i>WhatsApp<small></small></div><div class="wire"></div>
+      <div class="node" id="nAi"><i>AI</i>NVIDIA model<small></small></div><div class="wire"></div>
+      <div class="node" id="nMcp"><i>MCP</i>Your tools<small></small></div>
+    </div>
+  </div>
+  <div class="grid">
+    <div class="card"><div style="display:flex;justify-content:space-between"><h2>Account and webhook</h2><span class="tag">ACTIVE</span></div>
+      <div id="acct" style="margin-top:8px"></div>
+      <div class="hook"><b style="color:var(--mute);font-size:11px;letter-spacing:.06em">RECEIVING WEBHOOK</b><code id="hook"></code><button class="btn p w" id="copyHook">Copy webhook URL</button></div></div>
+    <div>
+      <div class="g3" id="stats"></div>
+      <div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Connected MCP servers</h2><button class="btn s" data-p="mcp">Manage all</button></div><div id="dashSrv" style="margin-top:8px"></div></div>
+      <div class="card"><h2>Recent questions</h2><div id="log" style="margin-top:8px"></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="mcp">
+  <div style="display:flex;justify-content:space-between;align-items:start;gap:12px"><div><div class="eyebrow">Connections</div><h1>Multi-MCP Connect</h1>
+    <p class="sub">Add every server and API your team uses. Test each one, then choose what goes into your single link.</p></div><button class="btn" data-p="dash">Back to dashboard</button></div>
+  <div class="g3" id="mStats"></div>
+  <div class="grid">
+    <div class="card"><h2>Add connection</h2>
+      <div class="two"><div><label for="tName">Connection name</label><input id="tName" placeholder="Mail MCP"></div>
+      <div><label for="tTr">Transport</label><select id="tTr"><option value="http">HTTP / Streamable HTTP</option><option value="sse">SSE</option><option value="rest">REST API (your endpoints)</option><option value="stdio">Local command (stdio)</option></select></div></div>
+      <div class="two"><div><label for="tAuth">Authentication</label><select id="tAuth"><option value="none">No auth</option><option value="bearer">Bearer token</option><option value="oauth">OAuth 2.0</option></select></div>
+      <div id="tokBox"><label for="tTok">Bearer / access token</label><input id="tTok" type="password" autocomplete="off" placeholder="token"></div></div>
+      <div id="urlBox"><label for="tUrl" id="tUrlL">Server URL</label><input id="tUrl" placeholder="https://mcp.example.com/mcp"></div>
+      <div id="restBox" hidden><label for="tEps">Endpoints (JSON). Use {name} in the path for inputs.</label><textarea id="tEps" spellcheck="false">[{"name":"get_collection","method":"GET","path":"/collection?date={date}","description":"Donations collected on a date","params":{"date":"string, YYYY-MM-DD"}}]</textarea></div>
+      <div id="cmdBox" hidden><label for="tCmd">Local command</label><input id="tCmd" placeholder="npx -y @modelcontextprotocol/server-filesystem /data"><p class="sub" id="cmdNote" style="font-size:12px;margin-top:6px"></p></div>
+      <label class="sw" style="margin-top:16px"><input type="checkbox" id="tRead" checked> Read only. Tools that change data stay off.</label>
+      <div style="display:flex;gap:10px;margin-top:18px"><button class="btn p" id="addTool" style="flex:1">Add connection</button><button class="btn" id="clr">Clear form</button></div></div>
+    <div class="card"><div style="display:flex;justify-content:space-between"><div><h2>All MCP servers</h2><p class="sub" style="margin:2px 0 0">Every connection saved to your account.</p></div><button class="btn s" id="refresh">Refresh</button></div><div id="toolList" style="margin-top:10px"></div></div>
+  </div>
+</section>
+
+<section id="link">
+  <div class="eyebrow">Gateway</div><h1>One link for all your tools</h1>
+  <p class="sub">Add this address in ChatGPT, Claude or any MCP app. They sign in once and see every tool you switched on.</p>
+  <div class="card linkhero"><label for="lUrl" style="margin-top:0">Your MCP link</label>
+    <div class="url"><input id="lUrl" readonly><button class="btn s" id="copyLink" style="background:#fff;color:var(--g2)">Copy</button></div>
+    <p class="sub" style="margin:12px 0" id="lCount"></p>
+    <button class="btn s" id="testLink" style="background:#fff2;color:#fff">Test the link</button><span id="lTest" style="margin-left:10px;font-size:13px"></span></div>
+  <div class="card"><h2>How to connect</h2><p class="sub">Each app asks you to sign in with your account. No keys to paste.</p>
+    <div class="how"><div><b>ChatGPT</b>Settings, Connectors, add a custom connector. Paste the link and sign in.</div><div><b>Claude</b>Settings, Connectors, add custom connector. Paste the link and sign in.</div><div><b>Other apps</b>Choose Streamable HTTP MCP, paste the link, sign in when the window opens.</div></div></div>
+  <div class="grid"><div class="card"><h2>What the link includes</h2><div id="lSrv"></div>
+    <div class="item"><div><b>WhatsApp</b> <span class="tag">Built in</span><small>List your groups and send a message to a group.</small></div><label class="sw"><input type="checkbox" id="lWa"> On</label></div>
+    <div id="lWaOpt"><label>Allowed to send to</label><div id="lGroups"></div><label class="sw" style="margin-top:12px"><input type="checkbox" id="lDirect"> Also allow private numbers (off is safer)</label></div></div>
+  <div class="card"><h2>Connected apps</h2><div id="lClients" style="margin-top:8px"></div></div></div>
+</section>
+
+<section id="chat">
+  <div class="eyebrow">Playground</div><h1>Chat</h1><p class="sub">Ask a question as a team member would. You will see each tool the assistant uses.</p>
+  <div class="card"><div style="display:flex;gap:10px"><input id="qIn" placeholder="How much did we collect yesterday?"><button class="btn p" id="ask">Ask</button></div><div class="chat" id="chat"></div></div>
+</section>
+
+<section id="set">
+  <div class="eyebrow">Settings</div><h1>Settings</h1><p class="sub">WhatsApp, model and groups.</p>
+  <div class="grid"><div class="card"><h2>WhatsApp (WaGate)</h2>
+    <div class="two"><div><label for="wUrl">WaGate URL</label><input id="wUrl" placeholder="https://wagate.opendrap.website/v1"></div><div><label for="wDev">Device ID</label><input id="wDev"></div></div>
+    <label for="wTok">WaGate token</label><input id="wTok" type="password" autocomplete="off">
+    <button class="btn p" id="saveWa" style="margin-top:18px">Save and check connection</button> <span id="waStatus" class="tag n"></span></div>
+  <div class="card"><h2>Groups</h2><p class="sub">The assistant answers only in groups you switch on, when someone tags the number or replies to it.</p><div id="groups"></div><button class="btn s" id="refGroups" style="margin-top:12px">Refresh groups</button></div></div>
+  <div class="card"><h2>AI model</h2>
+    <div class="two"><div><label for="mKey">NVIDIA API key</label><input id="mKey" type="password" autocomplete="off"></div>
+    <div><label for="mModel">Model</label><select id="mModel"><option value="nvidia/nemotron-3.5-lightning-30b-a3b">Nemotron 3.5 Lightning (fast)</option><option value="nvidia/nemotron-3-ultra-550b-a55b">Nemotron 3 Ultra (stronger)</option></select></div></div>
+    <label for="mPrompt">Instructions for your company</label><textarea id="mPrompt" placeholder="You help our staff. Answer briefly. Amounts are in rupees."></textarea>
+    <div class="two"><div><label for="mConf">Tools that change data</label><select id="mConf"><option value="ask">Ask the person to confirm</option><option value="off">Never run them</option></select></div>
+    <div class="two"><div><label for="mPer">Per person / hour</label><input id="mPer" type="number" min="1"></div><div><label for="mGrp">Per group / hour</label><input id="mGrp" type="number" min="1"></div></div></div>
+    <button class="btn p" id="saveModel" style="margin-top:18px">Save model settings</button></div>
+</section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+/* Server contract: see CLI_PROMPT.md. Add your login headers in authHeaders(). */
+const API='/api/tenant',authHeaders=()=>{try{const s=JSON.parse(localStorage.getItem('wa-auth-v2')||'null');if(s&&s.uid&&s.token){const h={'X-User-Id':s.uid,'X-Session-Token':s.token};try{h['X-User-Session']=encodeURIComponent(JSON.stringify(s))}catch(e){}return h}}catch(e){}return {}};
+let S={brand:'DAM WhatsApp Agent',account:{name:'there',uid:'uid0000',email:'',phone:''},allowStdio:false,
+ whatsapp:{connected:false,wagateUrl:'',deviceId:'',hasToken:false,webhookUrl:'https://your-app.vercel.app/uid0000/webhook'},
+ groups:[{id:'1@g.us',name:'Management',enabled:false},{id:'2@g.us',name:'Collections',enabled:false}],tools:[],stats:{},activity:[],
+ mcpLink:{url:'https://your-app.vercel.app/yourname/mcp',clients:[],wa:{enabled:true,groups:[],direct:false}},
+ model:{hasKey:false,model:'nvidia/nemotron-3.5-lightning-30b-a3b',prompt:'',confirm:'ask',perPerson:20,perGroup:60}};
+let demo=false;
+const $=s=>document.querySelector(s),esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),2200)};
+async function api(p,b){const r=await fetch(API+p,{method:b?'POST':'GET',headers:{'Content-Type':'application/json',...authHeaders()},body:b?JSON.stringify(b):undefined});
+  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'Request failed ('+r.status+')');return r.json()}
+async function load(){try{S=await api('/state');demo=false}catch(e){demo=true}render()}
+async function act(p,b,local){try{const o=await api(p,b);demo=false;await load();return o}
+  catch(e){if(!demo&&!/fetch|Load failed|Network/i.test(e.message)){toast(e.message);return null}demo=true;local&&local();render();return{ok:true}}}
+const empty=(a,b)=>`<div class="empty"><b>${a}</b>${b}</div>`;
+
+function show(id){document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.p===id));history.replaceState(null,'','#'+id);scrollTo(0,0)}
+function render(){
+  const A=S.account,W=S.whatsapp,M=S.model,on=S.tools.filter(t=>t.enabled),L=S.mcpLink,st=S.stats||{};
+  $('#demo').hidden=!demo;$('#brand').textContent=S.brand;$('#hi').textContent='Welcome back, '+A.name;
+  [['#nWa',W.connected,W.connected?'Linked':'Not linked'],['#nAi',M.hasKey,M.hasKey?'Ready':'Add a key'],['#nMcp',on.length>0,on.length+' connected']].forEach(([s,ok,t])=>{$(s).classList.toggle('ok',ok);$(s+' small').textContent=t});
+  $('#acct').innerHTML=[['User ID',A.uid],['Email',A.email],['Phone',A.phone],['WaGate URL',W.wagateUrl],['Device ID',W.deviceId]].map(r=>`<div class="row"><span>${r[0]}</span><b>${esc(r[1])||'-'}</b></div>`).join('');
+  $('#hook').textContent=W.webhookUrl;
+  $('#stats').innerHTML=[[W.connected?'On':'Off','WaGate'],[M.hasKey?'Ready':'Off','AI model'],[on.length,'MCP servers']].map(x=>`<div class="stat"><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
+  const row=t=>`<div class="item"><div><b>${esc(t.name)}</b> <span class="tag n">${esc((t.transport||t.type||'').toUpperCase())}</span><small>${esc(t.url||t.command||'')}</small></div><span class="tag ${t.status==='ok'?'':'bad'}">${t.status==='ok'?esc(t.toolCount)+' tools':esc(t.status||'untested')}</span></div>`;
+  $('#dashSrv').innerHTML=S.tools.length?S.tools.map(row).join(''):'<p class="sub" style="margin:8px 0 0">No MCP servers connected yet.</p>';
+  $('#log').innerHTML=S.activity.length?S.activity.map(a=>`<div class="item"><div><b>${esc(a.who||'Team member')}</b> in ${esc(a.group||'group')}<small>${esc(a.question)}</small></div><span class="tag n">${esc((a.tools||[]).join(', ')||'no tools')}</span></div>`).join(''):'<p class="sub" style="margin:8px 0 0">Questions from your groups appear here.</p>';
+  $('#mStats').innerHTML=[[S.tools.length,'Total MCP servers'],[S.tools.filter(t=>['http','sse'].includes(t.transport||'http')&&t.type!=='rest').length,'HTTP / SSE connections'],[S.tools.filter(t=>t.auth&&t.auth!=='none').length,'Authenticated servers']].map((x,i)=>`<div class="stat"><b style="${i?'color:var(--ink)':''}">${x[0]}</b><span>${x[1]}</span></div>`).join('');
+  $('#toolList').innerHTML=S.tools.length?S.tools.map((t,i)=>`<div class="item"><div><b>${esc(t.name)}</b> <span class="tag n">${esc((t.transport||t.type||'').toUpperCase())}</span> <span class="tag ${t.status==='ok'?'':'bad'}">${t.status==='ok'?esc(t.toolCount)+' tools':esc(t.status||'untested')}</span><small>${esc(t.url||t.command||'')}</small></div>
+    <label class="sw"><input type="checkbox" data-on="${i}" ${t.enabled?'checked':''}> On</label><label class="sw"><input type="checkbox" data-l="${i}" ${t.inLink?'checked':''}> In my link</label><button class="btn s" data-test="${i}">Test</button><button class="btn s" data-del="${i}">Delete</button></div>`).join(''):empty('No MCP servers connected yet.','Add your first server with the form on the left. It will appear here with Test and Delete actions.');
+  const inc=on.filter(t=>t.inLink);
+  $('#lUrl').value=L.url;$('#lWa').checked=L.wa.enabled;$('#lDirect').checked=L.wa.direct;$('#lWaOpt').hidden=!L.wa.enabled;
+  $('#lCount').textContent=(inc.reduce((n,t)=>n+(+t.toolCount||0),0)+(L.wa.enabled?2:0))+' tools from '+(inc.length+(L.wa.enabled?1:0))+' source(s) are in this link';
+  $('#lSrv').innerHTML=inc.length?inc.map(t=>`<div class="item"><div><b>${esc(t.name)}</b> <span class="tag n">${esc((t.transport||t.type||'').toUpperCase())}</span><small>${esc(t.toolCount)} tools</small></div></div>`).join(''):'<p class="sub">Switch on "In my link" for a server on the Multi-MCP page.</p>';
+  $('#lGroups').innerHTML=S.groups.length?S.groups.map(g=>`<label class="sw" style="margin:6px 0"><input type="checkbox" data-s="${esc(g.id)}" ${L.wa.groups.includes(g.id)?'checked':''}> ${esc(g.name)}</label>`).join(''):'<p class="sub">Link WhatsApp to see your groups.</p>';
+  $('#lClients').innerHTML=L.clients.length?L.clients.map(c=>`<div class="item"><div><b>${esc(c.name)}</b><small>Last used ${esc(c.lastUsed)}</small></div><button class="btn s" data-rv="${esc(c.id)}">Disconnect</button></div>`).join(''):empty('Nothing connected yet.','Add your link in ChatGPT or Claude and it will appear here.');
+  $('#wUrl').value=W.wagateUrl||'';$('#wDev').value=W.deviceId||'';$('#wTok').placeholder=W.hasToken?'Saved. Type to replace.':'';
+  const ws=$('#waStatus');ws.textContent=W.connected?'Connected':'Not connected';ws.className='tag '+(W.connected?'':'n');
+  $('#groups').innerHTML=S.groups.length?S.groups.map((g,i)=>`<div class="item"><div><b>${esc(g.name)}</b><small>${esc(g.id)}</small></div><label class="sw"><input type="checkbox" data-g="${i}" ${g.enabled?'checked':''}> Answer here</label></div>`).join(''):empty('No groups yet.','Link your number, then refresh.');
+  $('#mKey').placeholder=M.hasKey?'Saved. Type to replace.':'nvapi-...';$('#mModel').value=M.model;$('#mConf').value=M.confirm;$('#mPrompt').value=M.prompt||'';$('#mPer').value=M.perPerson;$('#mGrp').value=M.perGroup;
+  $('#cmdNote').textContent=S.allowStdio?'Runs on the server.':'Local commands run on the server, so they are off for hosted accounts.';
+}
+function form(){const t=$('#tTr').value;$('#urlBox').hidden=t==='stdio';$('#cmdBox').hidden=t!=='stdio';$('#restBox').hidden=t!=='rest';$('#tokBox').style.visibility=$('#tAuth').value==='bearer'?'visible':'hidden';$('#tUrlL').textContent=t==='rest'?'API base URL':'Server URL'}
+$('#tTr').onchange=$('#tAuth').onchange=form;
+const saveWaLink=()=>{const b={enabled:$('#lWa').checked,direct:$('#lDirect').checked,groups:[...document.querySelectorAll('[data-s]:checked')].map(x=>x.dataset.s)};act('/link/whatsapp',b,()=>Object.assign(S.mcpLink.wa,b))};
+document.addEventListener('click',async e=>{
+  const p=e.target.closest('[data-p]');if(p)return show(p.dataset.p);
+  const rv=e.target.closest('[data-rv]');if(rv)return act('/link/revoke',{id:rv.dataset.rv},()=>S.mcpLink.clients=S.mcpLink.clients.filter(c=>c.id!==rv.dataset.rv));
+  const d=e.target.closest('[data-del]');if(d){const i=+d.dataset.del;return act('/tools/delete',{id:S.tools[i].id},()=>S.tools.splice(i,1))}
+  const t=e.target.closest('[data-test]');if(t){const x=S.tools[+t.dataset.test];try{const r=await api('/tools/test',{id:x.id});toast(r.toolCount+' tools found');load()}catch(err){toast(demo?'Preview mode: connect the server to test':err.message)}}});
+document.addEventListener('change',e=>{const d=e.target.dataset;
+  if(e.target.id==='lWa'||e.target.id==='lDirect'||d.s!==undefined)return saveWaLink();
+  if(d.l!==undefined){const t=S.tools[+d.l];act('/link/tool',{id:t.id,inLink:e.target.checked},()=>t.inLink=e.target.checked)}
+  if(d.on!==undefined){const t=S.tools[+d.on];act('/tools/toggle',{id:t.id,enabled:e.target.checked},()=>t.enabled=e.target.checked)}
+  if(d.g!==undefined){const g=S.groups[+d.g];act('/groups',{id:g.id,enabled:e.target.checked},()=>g.enabled=e.target.checked)}});
+$('#copyHook').onclick=()=>{navigator.clipboard?.writeText(S.whatsapp.webhookUrl);toast('Webhook URL copied')};
+$('#copyLink').onclick=()=>{navigator.clipboard?.writeText($('#lUrl').value);toast('Link copied')};
+$('#testLink').onclick=async()=>{$('#lTest').textContent='Testing...';try{const r=await api('/link/test',{});$('#lTest').textContent=r.toolCount+' tools found: '+r.tools.slice(0,4).join(', ')+(r.tools.length>4?'...':'')}catch(e){$('#lTest').textContent=demo?'Preview mode: connect the server to test.':e.message}};
+$('#refresh').onclick=()=>load();$('#refGroups').onclick=async()=>{await act('/groups/refresh',{});toast('Groups refreshed')};
+$('#clr').onclick=()=>{$('#tName').value=$('#tUrl').value=$('#tTok').value=$('#tCmd').value='';$('#tAuth').value='none';form()};
+$('#addTool').onclick=async()=>{
+  const tr=$('#tTr').value,b={type:tr==='rest'?'rest':'mcp',transport:tr,name:$('#tName').value.trim(),url:$('#tUrl').value.trim(),command:$('#tCmd').value.trim(),auth:$('#tAuth').value,authValue:$('#tTok').value,readOnly:$('#tRead').checked};
+  if(!b.name||(tr==='stdio'?!b.command:!b.url))return toast('Add a name and '+(tr==='stdio'?'a command':'a URL'));
+  if(tr==='stdio'&&!S.allowStdio)return toast('Local commands are off for hosted accounts');
+  if(tr==='rest'){try{b.endpoints=JSON.parse($('#tEps').value)}catch(e){return toast('Endpoints are not valid JSON')}}
+  const r=await act('/tools',b,()=>S.tools.push({id:'t'+Date.now(),type:b.type,transport:tr,auth:b.auth,name:b.name,url:b.url,enabled:true,inLink:true,status:'ok',toolCount:tr==='rest'?b.endpoints.length:3}));
+  if(r){$('#clr').click();toast('Connection added')}};
+$('#saveWa').onclick=async()=>{const b={wagateUrl:$('#wUrl').value.trim(),deviceId:$('#wDev').value.trim()};if($('#wTok').value)b.wagateToken=$('#wTok').value;
+  const r=await act('/whatsapp',b,()=>Object.assign(S.whatsapp,{...b,hasToken:!!b.wagateToken||S.whatsapp.hasToken,connected:true}));if(r){$('#wTok').value='';toast('WhatsApp saved')}};
+$('#saveModel').onclick=async()=>{const b={model:$('#mModel').value,confirm:$('#mConf').value,prompt:$('#mPrompt').value,perPerson:+$('#mPer').value,perGroup:+$('#mGrp').value};if($('#mKey').value)b.apiKey=$('#mKey').value;
+  const r=await act('/model',b,()=>Object.assign(S.model,{...b,hasKey:!!b.apiKey||S.model.hasKey}));if(r){$('#mKey').value='';toast('Model settings saved')}};
+$('#ask').onclick=async()=>{const q=$('#qIn').value.trim();if(!q)return;const c=$('#chat');c.insertAdjacentHTML('beforeend',`<div class="m me">${esc(q)}</div>`);$('#qIn').value='';
+  let o;try{o=await api('/ask',{text:q})}catch(e){o={answer:demo||/fetch/i.test(e.message)?'Preview mode: connect the server to get real answers.':e.message,steps:[]}}
+  (o.steps||[]).forEach(s=>c.insertAdjacentHTML('beforeend',`<div class="call">${esc(s.tool)}(${esc(JSON.stringify(s.args))}) ${s.ok?'done':'failed'} in ${esc(s.ms)} ms</div>`));
+  c.insertAdjacentHTML('beforeend',`<div class="m">${esc(o.answer)}</div>`);load()};
+$('#qIn').onkeydown=e=>{if(e.key==='Enter')$('#ask').click()};
+form();load();if(location.hash.length>1&&$(location.hash))show(location.hash.slice(1));
+</script>
+</body>
+</html>
