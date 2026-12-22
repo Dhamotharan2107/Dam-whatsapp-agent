@@ -69,7 +69,7 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 <header>
   <div class="logo"><i>D</i><span id="brand">DAM WhatsApp Agent</span></div>
   <nav aria-label="Pages">
-    <button data-p="dash" class="on">Dashboard</button><button data-p="profile" data-href="/profile">Profile</button><button data-p="mcp">Multi-MCP</button><button data-p="link">My MCP link</button><button data-p="chat">Chat</button>
+    <button data-p="dash" class="on">Dashboard</button><button data-p="profile">Business profile</button><button data-p="knowledge">Knowledge</button><button data-p="mcp">Multi-MCP</button><button data-p="link">My MCP link</button><button data-p="chat">Chat</button>
   </nav>
   <button class="pill hide" data-p="set">Settings</button><a class="pill" id="logout" href="/console" style="text-decoration:none">Logout</a>
 </header>
@@ -159,6 +159,41 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
     <div class="two"><div><label for="mPer">Per person / hour</label><input id="mPer" type="number" min="1"></div><div><label for="mGrp">Per group / hour</label><input id="mGrp" type="number" min="1"></div></div></div>
     <button class="btn p" id="saveModel" style="margin-top:18px">Save model settings</button></div>
 </section>
+
+<section id="profile">
+  <div class="eyebrow">Company</div><h1>Business profile</h1>
+  <p class="sub">Tell the assistant about your company so it picks the right tools and speaks your language.</p>
+  <div class="card">
+    <div class="two"><div><label for="pfCompany">Company name</label><input id="pfCompany" placeholder="Acme Clinic"></div>
+    <div><label for="pfIndustry">Industry</label><input id="pfIndustry" placeholder="healthcare"></div></div>
+    <div class="two"><div><label for="pfCurrency">Currency</label><select id="pfCurrency"><option value="INR">INR (₹)</option><option value="USD">USD ($)</option><option value="EUR">EUR (€)</option><option value="GBP">GBP (£)</option></select></div>
+    <div><label for="pfLocale">Locale</label><input id="pfLocale" placeholder="en-IN"></div></div>
+    <div class="two"><div><label for="pfTimezone">Timezone</label><input id="pfTimezone" placeholder="Asia/Kolkata"></div>
+    <div><label for="pfTone">Tone</label><select id="pfTone"><option value="short">Short (default)</option><option value="detailed">Detailed</option></select></div></div>
+    <label for="pfDesc">What the company does</label><textarea id="pfDesc" placeholder="We run a family clinic in Pune offering consultations, diagnostics and pharmacy."></textarea>
+    <label for="pfWhat">Services / what you sell</label><textarea id="pfWhat" placeholder="Consultations, health check-ups, lab tests, medicines."></textarea>
+    <label for="pfDefaults">Defaults (key = value, one per line)</label><textarea id="pfDefaults" placeholder="mainAdAccount: acme-1\nmainCampaign: summer-2026"></textarea>
+    <div class="eyebrow" style="margin-top:18px">Company glossary (terms the assistant should know)</div>
+    <div id="pfGlossary"></div>
+    <div style="display:flex;gap:10px"><label class="sw"><input type="checkbox" id="pfGAdd"> Add term</label></div>
+    <div id="pfGBox" hidden><div class="two"><div><label for="pfGTerm">Term</label><input id="pfGTerm" placeholder="lead"></div><div><label for="pfGMeaning">Means</label><input id="pfGMeaning" placeholder="a booked appointment"></div></div>
+      <button class="btn p" id="pfGSave" style="margin-top:14px">Add glossary term</button></div>
+    <button class="btn p" id="saveProfile" style="margin-top:18px">Save business profile</button><div id="pfMsg" class="sub" style="margin-top:10px;color:var(--bad)"></div>
+  </div>
+</section>
+
+<section id="knowledge">
+  <div class="eyebrow">Knowledge base</div><h1>Company knowledge</h1>
+  <p class="sub">Paste policies, prices and procedures. The assistant retrieves the most relevant chunks when a question needs them.</p>
+  <div class="card"><div style="display:flex;gap:10px;align-items:center"><input id="kbTitle" placeholder="Title"><input id="kbText" placeholder="Paste text here (or upload a .txt/.md/.pdf via the server)"><button class="btn p" id="kbAdd">Add chunk</button></div>
+    <label for="kbSrc">Source</label><input id="kbSrc" placeholder="pasted / policy.txt / price-list.md">
+    <div id="kbList"></div><div id="kbMsg" class="sub" style="margin-top:8px;color:var(--bad)"></div>
+  </div>
+  <div class="card"><h2>Test retrieval</h2>
+    <div style="display:flex;gap:10px"><input id="kbQ" placeholder="Ask about a policy or price"><button class="btn p" id="kbSearch">Search chunks</button></div>
+    <div id="kbResults" style="margin-top:10px"></div>
+  </div>
+</section>
 </main>
 <div id="toast" role="status"></div>
 
@@ -195,7 +230,8 @@ function render(){
   $('#log').innerHTML=S.activity.length?S.activity.map(a=>`<div class="item"><div><b>${esc(a.who||'Team member')}</b> in ${esc(a.group||'group')}<small>${esc(a.question)}</small></div><span class="tag n">${esc((a.tools||[]).join(', ')||'no tools')}</span></div>`).join(''):'<p class="sub" style="margin:8px 0 0">Questions from your groups appear here.</p>';
   $('#mStats').innerHTML=[[S.tools.length,'Total MCP servers'],[S.tools.filter(t=>['http','sse'].includes(t.transport||'http')&&t.type!=='rest').length,'HTTP / SSE connections'],[S.tools.filter(t=>t.auth&&t.auth!=='none').length,'Authenticated servers']].map((x,i)=>`<div class="stat"><b style="${i?'color:var(--ink)':''}">${x[0]}</b><span>${x[1]}</span></div>`).join('');
   $('#toolList').innerHTML=S.tools.length?S.tools.map((t,i)=>`<div class="item"><div><b>${esc(t.name)}</b> <span class="tag n">${esc((t.transport||t.type||'').toUpperCase())}</span> <span class="tag ${t.status==='ok'?'':'bad'}">${t.status==='ok'?esc(t.toolCount)+' tools':esc(t.status||'untested')}</span><small>${esc(t.url||t.command||'')}</small></div>
-    <label class="sw"><input type="checkbox" data-on="${i}" ${t.enabled?'checked':''}> On</label><label class="sw"><input type="checkbox" data-l="${i}" ${t.inLink?'checked':''}> In my link</label><button class="btn s" data-test="${i}">Test</button><button class="btn s" data-del="${i}">Delete</button></div>`).join(''):empty('No MCP servers connected yet.','Add your first server with the form on the left. It will appear here with Test and Delete actions.');
+    <label class="sw"><input type="checkbox" data-on="${i}" ${t.enabled?'checked':''}> On</label><label class="sw"><input type="checkbox" data-l="${i}" ${t.inLink?'checked':''}> In my link</label>
+    <label>Notes</label><input class="btn" style="width:170px;padding:4px 8px;font-size:12px" data-notes="${i}" value="${esc(t.notes||'')}"><button class="btn s" data-test="${i}">Test</button><button class="btn s" data-del="${i}">Delete</button></div>`).join(''):empty('No MCP servers connected yet.','Add your first server with the form on the left. It will appear here with Test and Delete actions.');
   const inc=on.filter(t=>t.inLink);
   $('#lUrl').value=L.url;$('#lWa').checked=L.wa.enabled;$('#lDirect').checked=L.wa.direct;$('#lWaOpt').hidden=!L.wa.enabled;
   $('#lCount').textContent=(inc.reduce((n,t)=>n+(+t.toolCount||0),0)+(L.wa.enabled?2:0))+' tools from '+(inc.length+(L.wa.enabled?1:0))+' source(s) are in this link';
@@ -204,11 +240,28 @@ function render(){
   $('#lClients').innerHTML=L.clients.length?L.clients.map(c=>`<div class="item"><div><b>${esc(c.name)}</b><small>Last used ${esc(c.lastUsed)}</small></div><button class="btn s" data-rv="${esc(c.id)}">Disconnect</button></div>`).join(''):empty('Nothing connected yet.','Add your link in ChatGPT or Claude and it will appear here.');
   $('#wUrl').value=W.wagateUrl||'';$('#wDev').value=W.deviceId||'';$('#wTok').placeholder=W.hasToken?'Saved. Type to replace.':'';
   const ws=$('#waStatus');ws.textContent=W.connected?'Connected':'Not connected';ws.className='tag '+(W.connected?'':'n');
-  $('#groups').innerHTML=S.groups.length?S.groups.map((g,i)=>`<div class="item"><div><b>${esc(g.name)}</b><small>${esc(g.id)}</small></div><label class="sw"><input type="checkbox" data-g="${i}" ${g.enabled?'checked':''}> Answer here</label></div>`).join(''):empty('No groups yet.','Link your number, then refresh.');
+  const allSrc=(S.tools||[]).map(t=>t.id);
+  $('#groups').innerHTML=S.groups.length?S.groups.map((g,i)=>`<div class="item"><div><b>${esc(g.name)}</b><small>${esc(g.id)}</small></div><label class="sw"><input type="checkbox" data-g="${i}" ${g.enabled?'checked':''}> Answer here</label><div style="margin-top:8px"><label style="font-size:12px">Allowed sources (comma-separated, or * for all)</label><input style="width:220px;padding:4px 8px;font-size:12px" data-gsrc="${i}" value="${esc((g.sources||[]).join(', '))}" placeholder="tool_ads, tool_crm or *"></div></div>`).join(''):empty('No groups yet.','Link your number, then refresh.');
   $('#mKey').placeholder=M.hasKey?'Saved. Type to replace.':'nvapi-...';$('#mModel').value=M.model;$('#mConf').value=M.confirm;$('#mPrompt').value=M.prompt||'';$('#mPer').value=M.perPerson;$('#mGrp').value=M.perGroup;
   const P=S.privateChat;$('#pOn').checked=P.enabled;$('#pGrp').checked=P.limitGroups;
-  $('#nums').innerHTML=P.numbers.length?P.numbers.map(n=>`<div class="item"><div><b>${esc(n.name||'Allowed number')}</b><small>+${esc(n.number)}</small></div><button class="btn s" data-rn="${esc(n.number)}">Remove</button></div>`).join(''):empty('No allowed numbers yet.','Unknown numbers are ignored until you add them here.');
+  $('#nums').innerHTML=P.numbers.length?P.numbers.map(n=>`<div class="item"><div><b>${esc(n.name||'Allowed number')}</b><small>+${esc(n.number)}</small></div><div style="margin-top:6px"><label style="font-size:12px">Allowed sources (comma-separated, or * for all)</label><input style="width:220px;padding:4px 8px;font-size:12px" data-nsrc="${esc(n.number)}" value="${esc((n.sources||[]).join(', '))}" placeholder="tool_crm or *"></div><button class="btn s" data-rn="${esc(n.number)}">Remove</button></div>`).join(''):empty('No allowed numbers yet.','Unknown numbers are ignored until you add them here.');
   $('#cmdNote').textContent=S.allowStdio?'Runs on the server.':'Local commands run on the server, so they are off for hosted accounts.';
+  renderProfile();renderKnowledge();
+}
+function renderProfile(){
+  const P=S.profile||{};
+  $('#pfCompany').value=P.companyName||'';$('#pfIndustry').value=P.industry||'';
+  $('#pfDesc').value=P.description||'';$('#pfWhat').value=P.whatDoes||'';
+  $('#pfCurrency').value=P.currency||'INR';$('#pfLocale').value=P.locale||'en-IN';
+  $('#pfTimezone').value=P.timezone||'Asia/Kolkata';$('#pfTone').value=P.tone||'short';
+  const D=P.defaults||{};$('#pfDefaults').value=Object.entries(D).map(([k,v])=>k+': '+v).join('\n');
+  const G=P.glossary||[];
+  $('#pfGlossary').innerHTML=G.length?G.map((g,i)=>`<div class="item"><div><b>${esc(g.term)}</b> means ${esc(g.meaning)}</div><button class="btn s" data-pgdel="${i}">Remove</button></div>`).join(''):'<p class="sub">No glossary terms yet.</p>';
+}
+function renderKnowledge(){
+  const K=S.knowledge||[];
+  $('#kbList').innerHTML=K.length?K.map(k=>`<div class="item"><div><b>${esc(k.title)}</b> <span class="tag n">${esc(k.source||'pasted')}</span><small>${esc(k.text||'').slice(0,160)}${k.text&&k.text.length>160?'…':''}</small></div><button class="btn s" data-kbdel="${esc(k.id)}">Delete</button></div>`).join(''):empty('No knowledge chunks yet.','Add your first policy, price or procedure.');
+  $('#kbMsg').textContent='';
 }
 function form(){const t=$('#tTr').value,a=$('#tAuth').value;$('#urlBox').hidden=t==='stdio';$('#cmdBox').hidden=t!=='stdio';$('#restBox').hidden=t!=='rest';$('#tokBox').style.visibility=a==='none'?'hidden':'visible';$('#tTokL').textContent=a==='oauth'?'OAuth access token (optional)':'Bearer / access token';$('#tTok').placeholder=a==='oauth'?'Leave blank to sign in with OAuth':'token';$('#tUrlL').textContent=t==='rest'?'API base URL':'Server URL'}
 $('#tTr').onchange=$('#tAuth').onchange=form;
@@ -218,6 +271,8 @@ document.addEventListener('click',async e=>{
   const rv=e.target.closest('[data-rv]');if(rv)return act('/link/revoke',{id:rv.dataset.rv},()=>S.mcpLink.clients=S.mcpLink.clients.filter(c=>c.id!==rv.dataset.rv));
   const rn=e.target.closest('[data-rn]');if(rn)return act('/allowed',{action:'remove',number:rn.dataset.rn},()=>S.privateChat.numbers=S.privateChat.numbers.filter(n=>n.number!==rn.dataset.rn));
   const d=e.target.closest('[data-del]');if(d){const i=+d.dataset.del;return act('/tools/delete',{id:S.tools[i].id},()=>S.tools.splice(i,1))}
+  const kd=e.target.closest('[data-kbdel]');if(kd){return act('/knowledge/delete',{id:kd.dataset.kbdel},()=>{S.knowledge=S.knowledge.filter(k=>k.id!==kd.dataset.kbdel);renderKnowledge()})}
+  const pd=e.target.closest('[data-pgdel]');if(pd){const G=(S.profile&&S.profile.glossary)||[];G.splice(+pd.dataset.pgdel,1);const b=Object.assign({},S.profile||{},{glossary:G});return act('/profile',b,()=>Object.assign(S.profile,b)).then(()=>{renderProfile();toast('Term removed')})}
   const t=e.target.closest('[data-test]');if(t){const x=S.tools[+t.dataset.test];try{const r=await api('/tools/test',{id:x.id});toast(r.toolCount+' tools found');const m=$('#toolMsg');if(m)m.textContent='';load()}catch(err){const msg=demo?'Preview mode: connect the server to test':err.message;toast(msg);const m=$('#toolMsg');if(m)m.textContent=msg}}});
 const saveAllow=()=>{const b={enabled:$('#pOn').checked,limitGroups:$('#pGrp').checked};act('/allowed/settings',b,()=>Object.assign(S.privateChat,b))};
 document.addEventListener('change',e=>{const d=e.target.dataset;
@@ -225,7 +280,10 @@ document.addEventListener('change',e=>{const d=e.target.dataset;
   if(e.target.id==='lWa'||e.target.id==='lDirect'||d.s!==undefined)return saveWaLink();
   if(d.l!==undefined){const t=S.tools[+d.l];act('/link/tool',{id:t.id,inLink:e.target.checked},()=>t.inLink=e.target.checked)}
   if(d.on!==undefined){const t=S.tools[+d.on];act('/tools/toggle',{id:t.id,enabled:e.target.checked},()=>t.enabled=e.target.checked)}
-  if(d.g!==undefined){const g=S.groups[+d.g];act('/groups',{id:g.id,enabled:e.target.checked},()=>g.enabled=e.target.checked)}});
+  if(d.g!==undefined){const g=S.groups[+d.g];act('/groups',{id:g.id,enabled:e.target.checked},()=>g.enabled=e.target.checked)}
+  if(d.notes!==undefined){const t=S.tools[+d.notes];act('/tools/notes',{id:t.id,notes:e.target.value},()=>t.notes=e.target.value)}
+  if(d.gsrc!==undefined){const g=S.groups[+d.gsrc];const src=e.target.value.split(',').map(s=>s.trim()).filter(Boolean);act('/access',{groupId:g.id,sources:src},()=>g.sources=src)}
+  if(d.nsrc!==undefined){const num=d.nsrc;const n=(S.privateChat&&S.privateChat.numbers)||[];const item=n.find(x=>x.number===num);if(item){const src=e.target.value.split(',').map(s=>s.trim()).filter(Boolean);act('/access',{number:num,sources:src},()=>item.sources=src)}}});
 $('#addNum').onclick=async()=>{const number=$('#pNum').value.replace(/\D/g,'');
   if(number.length<8||number.length>15)return toast('Enter the full number with country code, for example +91 98765 43210');
   if(S.privateChat.numbers.some(n=>n.number===number))return toast('That number is already on the list');
@@ -254,12 +312,36 @@ $('#saveWa').onclick=async()=>{const b={wagateUrl:$('#wUrl').value.trim(),device
   const r=await act('/whatsapp',b,()=>Object.assign(S.whatsapp,{...b,hasToken:!!b.wagateToken||S.whatsapp.hasToken,connected:true}));if(r){$('#wTok').value='';toast('WhatsApp saved')}};
 $('#saveModel').onclick=async()=>{const b={model:$('#mModel').value,confirm:$('#mConf').value,prompt:$('#mPrompt').value,perPerson:+$('#mPer').value,perGroup:+$('#mGrp').value};if($('#mKey').value)b.apiKey=$('#mKey').value;
   const r=await act('/model',b,()=>Object.assign(S.model,{...b,hasKey:!!b.apiKey||S.model.hasKey}));if(r){$('#mKey').value='';toast('Model settings saved')}};
+$('#saveProfile').onclick=async()=>{
+  const G=[];document.querySelectorAll('#pfGlossary .item').forEach((el,i)=>{const t=el.querySelector('b');G.push({term:t?t.textContent.split(' means')[0]: '', meaning:''})});
+  // rebuild glossary from current S.profile to preserve meanings, then apply edited terms
+  const glossary=(S.profile&&S.profile.glossary)||[];
+  const b={companyName:$('#pfCompany').value.trim(),industry:$('#pfIndustry').value.trim(),description:$('#pfDesc').value.trim(),whatDoes:$('#pfWhat').value.trim(),timezone:$('#pfTimezone').value.trim(),currency:$('#pfCurrency').value,locale:$('#pfLocale').value,tone:$('#pfTone').value,glossary,defaults:{}};
+  $('#pfDefaults').value.split('\n').forEach(line=>{const ix=line.indexOf(':');if(ix>0){const k=line.slice(0,ix).trim(),v=line.slice(ix+1).trim();if(k)b.defaults[k]=v}});
+  const r=await act('/profile',b,()=>Object.assign(S.profile,b));if(r){$('#pfMsg').textContent='';toast('Profile saved');renderProfile()}}
+$('#pfGAdd').onclick=()=>{$('#pfGBox').hidden=!$('#pfGBox').hidden};
+$('#pfGSave').onclick=async()=>{
+  const term=$('#pfGTerm').value.trim(),meaning=$('#pfGMeaning').value.trim();
+  if(!term||!meaning)return toast('Enter term and meaning');
+  const G=(S.profile&&S.profile.glossary)||[];G.push({term,meaning});
+  const b=Object.assign({},S.profile||{},{glossary:G});
+  const r=await act('/profile',b,()=>Object.assign(S.profile,b));if(r){$('#pfGTerm').value=$('#pfGMeaning').value='';$('#pfGBox').hidden=true;toast('Term added');renderProfile()}}
+$('#kbAdd').onclick=async()=>{
+  const title=$('#kbTitle').value.trim(),text=$('#kbText').value.trim(),src=$('#kbSrc').value.trim()||'pasted';
+  if(!title||!text)return toast('Title and text are required');
+  const r=await act('/knowledge',{title,text,source:src},()=>{S.knowledge.push({id:'k'+Date.now(),title,text,source,chunkNo:0});renderKnowledge()});if(r){$('#kbTitle').value=$('#kbText').value='';toast('Added '+r.added+' chunk(s)')}}
+$('#kbSearch').onclick=async()=>{
+  const q=$('#kbQ').value.trim();if(!q)return toast('Enter a query');
+  try{const r=await api('/knowledge/search',{query:q});$('#kbResults').innerHTML=(r.chunks||[]).map(c=>`<div class="item"><div><b>${esc(c.title)}</b> <span class="tag n">score ${(c.score||0).toFixed(2)}</span><small>${esc(c.text||'').slice(0,200)}${c.text&&c.text.length>200?'…':''}</small></div></div>`).join('')||'<p class="sub">No matching chunks.</p>'}catch(e){$('#kbResults').textContent=e.message}}
 $('#ask').onclick=async()=>{const q=$('#qIn').value.trim();if(!q)return;const c=$('#chat');c.insertAdjacentHTML('beforeend',`<div class="m me">${esc(q)}</div>`);$('#qIn').value='';
   let o;try{o=await api('/ask',{text:q})}catch(e){o={answer:demo||/fetch/i.test(e.message)?'Preview mode: connect the server to get real answers.':e.message,steps:[]}}
   (o.steps||[]).forEach(s=>c.insertAdjacentHTML('beforeend',`<div class="call">${esc(s.tool)}(${esc(JSON.stringify(s.args))}) ${s.ok?'done':'failed'} in ${esc(s.ms)} ms</div>`));
+  const R=o.retrieved||{};if((R.tools&&R.tools.length)||(R.chunks&&R.chunks.length)){
+    c.insertAdjacentHTML('beforeend',`<div class="call">Retrieved tools: ${esc((R.tools||[]).join(', '))||'none'}&nbsp;|&nbsp;Chunks: ${esc((R.chunks||[]).map(x=>x.title).join(', '))||'none'}</div>`);
+  }
   c.insertAdjacentHTML('beforeend',`<div class="m">${esc(o.answer)}</div>`);load()};
 $('#qIn').onkeydown=e=>{if(e.key==='Enter')$('#ask').click()};
-form();load();const path=(location.pathname||'/').replace(/\/+$/, '');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page]);window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2]);});
+form();load();const path=(location.pathname||'/').replace(/\/+$/, '');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',profile:'profile',knowledge:'knowledge',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page]);window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2]);});
 </script>
 </body>
 </html>

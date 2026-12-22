@@ -225,8 +225,8 @@ class TenantBase(unittest.TestCase):
             "perPerson": 20,
             "perGroup": 60,
         })
-        tenant["groups"] = [{"id": "g1@g.us", "name": "Management", "enabled": True},
-                            {"id": "g2@g.us", "name": "Disabled", "enabled": False}]
+        tenant["groups"] = [{"id": "g1@g.us", "name": "Management", "enabled": True, "sources": ["*"]},
+                            {"id": "g2@g.us", "name": "Disabled", "enabled": False, "sources": ["*"]}]
         group_agent.save_tenant(uid, tenant)
         return tenant
 
@@ -1009,7 +1009,7 @@ class PrivateChatAllowListTests(TenantBase):
         state = self.call("GET", "/api/tenant/state", headers=self.headers_a)[2]
         self.assertEqual(state["privateChat"], {
             "enabled": True, "limitGroups": False,
-            "numbers": [{"number": "919876543210", "name": "Ravi"}],
+            "numbers": [{"number": "919876543210", "name": "Ravi", "sources": []}],
         })
         sent, fake_post = self._post_spy([nvidia_message(content="Private answer.")])
         with mock.patch.object(core.requests, "post", side_effect=fake_post):
@@ -1145,11 +1145,11 @@ class PrivateChatAllowListTests(TenantBase):
     def test_number_normalisation_and_rejection(self):
         status, _, data = self._add_number("+91 (98765) 43210", "Ravi")
         self.assertEqual(status, 200, data)
-        self.assertEqual(data["privateChat"]["numbers"], [{"number": "919876543210", "name": "Ravi"}])
+        self.assertEqual(data["privateChat"]["numbers"], [{"number": "919876543210", "name": "Ravi", "sources": []}])
         # Re-adding normalises and updates the name without creating duplicates.
         status, _, data = self._add_number("91-98765-43210", "Ravi Kumar")
         self.assertEqual(status, 200, data)
-        self.assertEqual(data["privateChat"]["numbers"], [{"number": "919876543210", "name": "Ravi Kumar"}])
+        self.assertEqual(data["privateChat"]["numbers"], [{"number": "919876543210", "name": "Ravi Kumar", "sources": []}])
         for bad in ("1234567", "1234567890123456", "not-a-number", ""):
             status, _, err = self._add_number(bad, "Bad")
             self.assertEqual(status, 400, bad)

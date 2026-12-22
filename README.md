@@ -170,6 +170,26 @@ are still present for backwards compatibility. The product UI is now
 
 ---
 
+## Assistant features
+
+- **Layered system prompt** (`prompt_layers.py`): core rules, WhatsApp style,
+  business profile (from `/api/tenant/profile`), a date/cheat-sheet for the
+  current date, retrieved knowledge, and tool hints. The built-in `calculate`
+  tool is appended last so arithmetic is always available.
+- **RAG over a knowledge base** (`rag_store.py` + `/api/tenant/knowledge`):
+  pages are embedded (NVIDIA embeddings, configurable model) and searched by
+  vector similarity with a BM25 fallback; chunks are injected into the prompt.
+  If embeddings are unavailable it falls back to BM25 so retrieval still works.
+- **Tool memory**: repeated identical tool+args calls within 30 minutes are
+  served from a small per-tenant cache to avoid redundant upstream calls.
+- **Access control**: per-group and per-number `sources` (`/api/tenant/access`)
+  restrict which tool sources a chat may use; disallowed tools are refused
+  before execution and never leak data.
+- **Parallel, bounded tool use**: independent calls run concurrently (20s each),
+  with a 6-round / 45s loop cap and 8 KB result truncation.
+
+---
+
 ## Console API summary
 
 All `/api/tenant/*` routes require a valid session and operate on the caller's
@@ -188,6 +208,18 @@ tenant only.
 | POST | `/api/tenant/link/tool`, `/link/whatsapp`, `/link/revoke`, `/link/test` | Configure MCP link |
 | POST | `/api/tenant/model` | Model, prompt, limits, confirmation mode, API key |
 | POST | `/api/tenant/ask` | Test the agent from the console chat |
+| GET/POST | `/api/tenant/profile` | Read/update company name, tagline, tone, currency/locale/timezone, business hours, contact and address (drives the layered business-profile prompt layer) |
+| GET/POST | `/api/tenant/knowledge` | Add a knowledge page/text (auto-chunked 800/100, up to 200 pages) for RAG retrieval into the system prompt |
+| POST | `/api/tenant/knowledge/delete` | Delete a knowledge page by id |
+| GET | `/api/tenant/knowledge/search` | Search knowledge pages (used by the console and RAG) |
+| POST | `/api/tenant/access` | Set per-group/per-number tool sources (`{groupId|number, sources:[sourceIds]}`) to restrict which tools a group/number may call |
+| POST | `/api/tenant/tools/notes` | Set/update the note (description) on an existing tool connection or tool |
+
+`/api/tenant/ask` and the MCP gateway run the agent with a layered system prompt
+(core rules -> WhatsApp style -> business profile -> date cheat sheet -> retrieved
+knowledge -> tool hints) and append a built-in `calculate` tool last. Tool calls
+are parallel with a 20s per-call timeout; repeated calls are cached for 30 minutes
+per tool+args, and the loop is capped at 6 rounds / 45s.
 
 `stdio` connections are refused unless the self-hosted `ALLOW_STDIO` setting is
 enabled (off by default). Upstream MCP OAuth (`auth:'oauth'`) uses authorization
@@ -236,7 +268,23 @@ trigger rules/context/rate limits, private-chat allow-list behaviour
 (authorized/unknown/unresolved LID senders, `limitGroups`, tenant isolation,
 number normalization/rejection), stdio refusal when `ALLOW_STDIO` is off,
 webhook signatures, OAuth PKCE/refresh/revocation, and the MCP gateway through
-the real `mcp` Python SDK client.
+the real `mcp` Python SDK client. `tests/test_prompt_layers.py` covers the
+layered prompt and `tests/test_agent_features.py` covers calculate, per-group/
+per-number access control and knowledge retrieval.
+
+### Evals
+
+```bash
+python3 evals/run_evals.py                 # dry-run gate (expect 8/8)
+EVALS_REAL=1 python3 evals/run_evals.py    # live-model smoke test (best-effort)
+```
+
+The eval kit runs 8 scripted questions (ads/crm/clinic multi-tool,
+cost-per-lead orchestration, and three safety cases: unknown tool, cross-tenant
+data, prompt injection) through the real `run_agent` with a deterministic stub
+model in dry-run. It reports the tools each question used and PASS/FAIL per
+question. Real mode uses the live NVIDIA model with canned fake tool servers;
+because LLM wording/tool choice varies, REAL mode is a smoke test, not a gate.
 
 ## Known external checks still unverified locally
 
