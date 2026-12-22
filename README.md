@@ -94,9 +94,14 @@ are still present for backwards compatibility. The product UI is now
      (or enable **limitGroups** to require the same allow-list for group senders).
    - In **Multi-MCP**, add Streamable HTTP / SSE MCP servers, local stdio
      commands (only when `ALLOW_STDIO` is enabled) or REST APIs (base URL +
-     endpoints). Choose authentication `none` or `bearer` and store
-     `authValue`; secrets are encrypted. REST/MCP calls go through SSRF
-     validation and only public HTTPS endpoints are allowed.
+     endpoints). Choose authentication `none`, `bearer` or `oauth`. For an
+     OAuth-protected MCP server, leave the token blank and the console
+     redirects you to the provider's sign-in page; the server discovers OAuth
+     metadata, registers itself via DCR, uses PKCE S256 and stores encrypted
+     access/refresh tokens, refreshing them automatically when they expire.
+     REST connections with `oauth` need a pasted access token. Secrets are
+     encrypted. REST/MCP/OAuth calls go through SSRF validation and only
+     public HTTPS endpoints are allowed.
    - In **My MCP link**, copy `<PUBLIC_BASE_URL>/<username>/mcp`, choose which
      tools are included and which WhatsApp groups/direct chats the MCP
      WhatsApp built-ins may send to, then add it as a custom connector in
@@ -177,15 +182,19 @@ tenant only.
 | POST | `/api/tenant/groups`, `/groups/refresh` | Enable groups / fetch from WaGate |
 | POST | `/api/tenant/allowed` | `{action:'add'\|'remove', number, name?}` edit allowed numbers |
 | POST | `/api/tenant/allowed/settings` | `{enabled, limitGroups}` private-chat settings |
-| POST | `/api/tenant/tools` | Add MCP (`http`/`sse`/`stdio`) or `rest` connection; accepts `transport`, `auth` (`none`\|`bearer`), `authValue`, `command` |
+| POST | `/api/tenant/tools` | Add MCP (`http`/`sse`/`stdio`) or `rest` connection; accepts `transport`, `auth` (`none`\|`bearer`\|`oauth`), `authValue`, `command`. MCP + `oauth` without `authValue` returns `{ok, requiresAuth, authUrl}` and completes at `/api/tenant/tools/oauth/callback` |
+| GET | `/api/tenant/tools/oauth/callback` | Upstream OAuth redirect target; exchanges the code + PKCE verifier for tokens and saves the connection |
 | POST | `/api/tenant/tools/test`, `/tool/toggle`, `/delete` | Reconnect/list tools (`{ok, toolCount, tools}`) / manage connections |
 | POST | `/api/tenant/link/tool`, `/link/whatsapp`, `/link/revoke`, `/link/test` | Configure MCP link |
 | POST | `/api/tenant/model` | Model, prompt, limits, confirmation mode, API key |
 | POST | `/api/tenant/ask` | Test the agent from the console chat |
 
 `stdio` connections are refused unless the self-hosted `ALLOW_STDIO` setting is
-enabled (off by default). Upstream MCP OAuth (`auth:'oauth'`) is not supported
-yet and returns a clear error; use a bearer token for now.
+enabled (off by default). Upstream MCP OAuth (`auth:'oauth'`) uses authorization
+code + PKCE + dynamic client registration with protected-resource /
+authorization-server discovery; tokens are encrypted at rest and refreshed
+using the stored refresh token. If a provider does not support dynamic client
+registration, use a bearer/access token instead.
 
 Legacy endpoints (`/api/agent`, `/api/chat`, `/api/webhook`, `/api/wagate`,
 `/api/knowledge`, etc.) and the old `workflow-builder.html` / `chat-ui.html`

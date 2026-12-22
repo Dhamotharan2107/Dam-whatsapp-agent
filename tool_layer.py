@@ -173,7 +173,7 @@ def call_rest_tool(tool: Dict[str, Any], args: Dict[str, Any], headers: Optional
 # ---------------------------------------------------------------------------
 
 def _mcp_auth_headers(auth: str, token: str) -> Dict[str, str]:
-    if auth == "bearer" and token:
+    if auth in ("bearer", "oauth") and token:
         return {"Authorization": f"Bearer {token}"}
     if auth == "header" and token:
         # Custom auth header: "Header-Name: value"

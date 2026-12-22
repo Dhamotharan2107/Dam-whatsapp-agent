@@ -108,7 +108,7 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
       <div class="two"><div><label for="tName">Connection name</label><input id="tName" placeholder="Mail MCP"></div>
       <div><label for="tTr">Transport</label><select id="tTr"><option value="http">HTTP / Streamable HTTP</option><option value="sse">SSE</option><option value="rest">REST API (your endpoints)</option><option value="stdio">Local command (stdio)</option></select></div></div>
       <div class="two"><div><label for="tAuth">Authentication</label><select id="tAuth"><option value="none">No auth</option><option value="bearer">Bearer token</option><option value="oauth">OAuth 2.0</option></select></div>
-      <div id="tokBox"><label for="tTok">Bearer / access token</label><input id="tTok" type="password" autocomplete="off" placeholder="token"></div></div>
+      <div id="tokBox"><label for="tTok" id="tTokL">Bearer / access token</label><input id="tTok" type="password" autocomplete="off" placeholder="token"></div></div>
       <div id="urlBox"><label for="tUrl" id="tUrlL">Server URL</label><input id="tUrl" placeholder="https://mcp.example.com/mcp"></div>
       <div id="restBox" hidden><label for="tEps">Endpoints (JSON). Use {name} in the path for inputs.</label><textarea id="tEps" spellcheck="false">[{"name":"get_collection","method":"GET","path":"/collection?date={date}","description":"Donations collected on a date","params":{"date":"string, YYYY-MM-DD"}}]</textarea></div>
       <div id="cmdBox" hidden><label for="tCmd">Local command</label><input id="tCmd" placeholder="npx -y @modelcontextprotocol/server-filesystem /data"><p class="sub" id="cmdNote" style="font-size:12px;margin-top:6px"></p></div>
@@ -174,10 +174,11 @@ let demo=false;
 const $=s=>document.querySelector(s),esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),2200)};
 async function api(p,b){const r=await fetch(API+p,{method:b?'POST':'GET',headers:{'Content-Type':'application/json',...authHeaders()},body:b?JSON.stringify(b):undefined});
-  if(!r.ok)throw new Error((await r.json().catch(()=>({}))).error||'Request failed ('+r.status+')');return r.json()}
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(data.error||'Request failed ('+r.status+')');Object.assign(e,data);throw e}return data}
 async function load(){try{S=await api('/state');demo=false}catch(e){demo=true}render()}
-async function act(p,b,local){try{const o=await api(p,b);demo=false;await load();const m=$('#toolMsg');if(m)m.textContent='';return o}
-  catch(e){if(!demo&&!/fetch|Load failed|Network/i.test(e.message)){toast(e.message);const m=$('#toolMsg');if(m)m.textContent=e.message;return null}demo=true;local&&local();render();return{ok:true}}}
+async function act(p,b,local){try{const o=await api(p,b);demo=false;await load();const m=$('#toolMsg');if(m){m.textContent='';m.style.color=''}return o}
+  catch(e){if(!demo&&!/fetch|Load failed|Network/i.test(e.message)){toast(e.message);const m=$('#toolMsg');if(m){m.style.color='';m.textContent=e.message}return null}demo=true;local&&local();render();return{ok:true}}}
 const empty=(a,b)=>`<div class="empty"><b>${a}</b>${b}</div>`;
 
 function show(id){document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));
@@ -209,7 +210,7 @@ function render(){
   $('#nums').innerHTML=P.numbers.length?P.numbers.map(n=>`<div class="item"><div><b>${esc(n.name||'Allowed number')}</b><small>+${esc(n.number)}</small></div><button class="btn s" data-rn="${esc(n.number)}">Remove</button></div>`).join(''):empty('No allowed numbers yet.','Unknown numbers are ignored until you add them here.');
   $('#cmdNote').textContent=S.allowStdio?'Runs on the server.':'Local commands run on the server, so they are off for hosted accounts.';
 }
-function form(){const t=$('#tTr').value;$('#urlBox').hidden=t==='stdio';$('#cmdBox').hidden=t!=='stdio';$('#restBox').hidden=t!=='rest';$('#tokBox').style.visibility=$('#tAuth').value==='bearer'?'visible':'hidden';$('#tUrlL').textContent=t==='rest'?'API base URL':'Server URL'}
+function form(){const t=$('#tTr').value,a=$('#tAuth').value;$('#urlBox').hidden=t==='stdio';$('#cmdBox').hidden=t!=='stdio';$('#restBox').hidden=t!=='rest';$('#tokBox').style.visibility=a==='none'?'hidden':'visible';$('#tTokL').textContent=a==='oauth'?'OAuth access token (optional)':'Bearer / access token';$('#tTok').placeholder=a==='oauth'?'Leave blank to sign in with OAuth':'token';$('#tUrlL').textContent=t==='rest'?'API base URL':'Server URL'}
 $('#tTr').onchange=$('#tAuth').onchange=form;
 const saveWaLink=()=>{const b={enabled:$('#lWa').checked,direct:$('#lDirect').checked,groups:[...document.querySelectorAll('[data-s]:checked')].map(x=>x.dataset.s)};act('/link/whatsapp',b,()=>Object.assign(S.mcpLink.wa,b))};
 document.addEventListener('click',async e=>{
@@ -241,8 +242,14 @@ $('#addTool').onclick=async()=>{
   if(!b.name||(tr==='stdio'?!b.command:!b.url))return toast('Add a name and '+(tr==='stdio'?'a command':'a URL'));
   if(tr==='stdio'&&!S.allowStdio)return toast('Local commands are off for hosted accounts');
   if(tr==='rest'){try{b.endpoints=JSON.parse($('#tEps').value)}catch(e){return toast('Endpoints are not valid JSON')}}
-  const r=await act('/tools',b,()=>S.tools.push({id:'t'+Date.now(),type:b.type,transport:tr,auth:b.auth,name:b.name,url:b.url,enabled:true,inLink:true,status:'ok',toolCount:tr==='rest'?b.endpoints.length:3}));
-  if(r){$('#clr').click();toast('Connection added')}};
+  try{const r=await api('/tools',b);
+    if(r&&r.authUrl){const m=$('#toolMsg');if(m)m.textContent='Redirecting you to sign in with the provider…';toast('Redirecting to sign in…');location.assign(r.authUrl);return}
+    demo=false;await load();const m=$('#toolMsg');if(m){m.textContent='';m.style.color=''}
+    $('#clr').click();toast('Connection added')
+  }catch(e){
+    if(demo||/fetch|Load failed|Network/i.test(e.message)){demo=true;S.tools.push({id:'t'+Date.now(),type:b.type,transport:tr,auth:b.auth,name:b.name,url:b.url,enabled:true,inLink:true,status:'ok',toolCount:tr==='rest'?b.endpoints.length:3});render();return}
+    toast(e.message);const m=$('#toolMsg');if(m)m.textContent=e.message;
+  }};
 $('#saveWa').onclick=async()=>{const b={wagateUrl:$('#wUrl').value.trim(),deviceId:$('#wDev').value.trim()};if($('#wTok').value)b.wagateToken=$('#wTok').value;
   const r=await act('/whatsapp',b,()=>Object.assign(S.whatsapp,{...b,hasToken:!!b.wagateToken||S.whatsapp.hasToken,connected:true}));if(r){$('#wTok').value='';toast('WhatsApp saved')}};
 $('#saveModel').onclick=async()=>{const b={model:$('#mModel').value,confirm:$('#mConf').value,prompt:$('#mPrompt').value,perPerson:+$('#mPer').value,perGroup:+$('#mGrp').value};if($('#mKey').value)b.apiKey=$('#mKey').value;

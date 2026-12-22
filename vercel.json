@@ -37,6 +37,7 @@
     { "source": "/console", "destination": "/console.html" },
     { "source": "/login", "destination": "/login.html" },
     { "source": "/register", "destination": "/login.html" },
+    { "source": "/api/tenant/:path*", "destination": "/api/index" },
     { "source": "/api/send-template", "destination": "/api/send_template" },
     { "source": "/hook/:tenant", "destination": "/api/index" },
     { "source": "/oauth/:action", "destination": "/api/index" },

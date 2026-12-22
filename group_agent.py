@@ -17,7 +17,7 @@ import re
 import secrets
 import time
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, quote, unquote, urlencode, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlparse
 
 import core
 import security
@@ -37,6 +37,7 @@ DEFAULT_MCP_SEND_PER_HOUR = 30
 _TENANT_MEMORY: Dict[str, Dict[str, Any]] = {}
 _OAUTH_GLOBAL_MEMORY: Dict[str, Any] = {}
 _OAUTH_PENDING: Dict[str, Dict[str, Any]] = {}
+_UPSTREAM_OAUTH_PENDING: Dict[str, Dict[str, Any]] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -170,6 +171,7 @@ def reset_tenant_memory() -> None:
     _TENANT_MEMORY.clear()
     _OAUTH_PENDING.clear()
     _OAUTH_GLOBAL_MEMORY.clear()
+    _UPSTREAM_OAUTH_PENDING.clear()
 
 
 def _users() -> Dict[str, Any]:
@@ -209,7 +211,9 @@ def _tool_auth_value(tool: Dict[str, Any]) -> str:
     return security.decrypt_secret(tool.get("authValue"))
 
 
-def _tool_spec(tool: Dict[str, Any]) -> Dict[str, Any]:
+def _tool_spec(tool: Dict[str, Any], tenant: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    if tenant is not None:
+        _refresh_tool_oauth(tenant, tool)
     return {
         "transport": tool.get("transport") or "http",
         "url": tool.get("url") or "",
@@ -224,12 +228,361 @@ def _tool_headers(tool: Dict[str, Any]) -> Dict[str, str]:
     value = _tool_auth_value(tool)
     if not value:
         return {}
-    if auth == "bearer":
+    if auth in ("bearer", "oauth"):
         return {"Authorization": f"Bearer {value}"}
     if auth == "header" and ":" in value:
         name, val = value.split(":", 1)
         return {name.strip(): val.strip()}
     return {}
+
+
+# ---------------------------------------------------------------------------
+# Upstream MCP OAuth 2.1 client (discovery, DCR, PKCE, refresh)
+# ---------------------------------------------------------------------------
+
+def _oauth_json_request(method: str, url: str, *, headers: Optional[Dict[str, str]] = None,
+                        params: Optional[Dict[str, Any]] = None,
+                        json_body: Any = None, data: Any = None, timeout: float = 12.0):
+    status, resp_headers, body = security.safe_request(
+        method, url, headers=headers, params=params,
+        json_body=json_body, data=data, timeout=timeout,
+    )
+    text = body.decode("utf-8", errors="replace") if isinstance(body, bytes) else str(body or "")
+    parsed: Any = None
+    if text.strip():
+        try:
+            parsed = json.loads(text)
+        except Exception:
+            parsed = None
+    return status, resp_headers or {}, parsed, text
+
+
+def _discover_auth_server_metadata(issuer: str) -> Dict[str, Any]:
+    parsed = urlparse(issuer)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise RuntimeError("OAuth authorization server must be a public HTTPS URL")
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    path = parsed.path.rstrip("/")
+    candidates: List[str] = []
+    if path:
+        candidates.append(f"{origin}/.well-known/oauth-authorization-server{path}")
+        candidates.append(f"{origin}/.well-known/openid-configuration{path}")
+    candidates.append(f"{origin}/.well-known/oauth-authorization-server")
+    candidates.append(f"{origin}/.well-known/openid-configuration")
+    if not path:
+        candidates.append(f"{issuer.rstrip('/')}/.well-known/openid-configuration")
+    seen = set()
+    for url in candidates:
+        if url in seen:
+            continue
+        seen.add(url)
+        try:
+            status, _, data, _ = _oauth_json_request("GET", url, headers={"Accept": "application/json"})
+        except Exception:
+            continue
+        if status == 200 and isinstance(data, dict) and data.get("authorization_endpoint") and data.get("token_endpoint"):
+            return data
+    raise RuntimeError("Could not discover the OAuth authorization server metadata")
+
+
+def _discover_oauth_metadata(mcp_url: str) -> Dict[str, Any]:
+    security.validate_url(mcp_url)
+    parsed = urlparse(mcp_url)
+    origin = f"{parsed.scheme}://{parsed.netloc}"
+    path = parsed.path.rstrip("/")
+    metadata_urls: List[str] = []
+    if path:
+        metadata_urls.append(f"{origin}/.well-known/oauth-protected-resource{path}")
+    metadata_urls.append(f"{origin}/.well-known/oauth-protected-resource")
+
+    # Some MCP servers advertise their resource-metadata URL in a 401 challenge.
+    try:
+        status, resp_headers, _ = security.safe_request(
+            "POST", mcp_url,
+            headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+            json_body={
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {
+                    "protocolVersion": "2025-03-26", "capabilities": {},
+                    "clientInfo": {"name": "dam-whatsapp-agent", "version": "1.0"},
+                },
+            },
+            timeout=8.0,
+        )
+        if status == 401:
+            www = {str(k).lower(): str(v) for k, v in (resp_headers or {}).items()}.get("www-authenticate", "")
+            match = re.search(r'resource_metadata="?([^",\s]+)', www)
+            if match:
+                metadata_urls.insert(0, urljoin(mcp_url, match.group(1).strip('"')))
+    except Exception:
+        pass
+
+    resource_meta: Dict[str, Any] = {}
+    for meta_url in metadata_urls:
+        try:
+            status, _, data, _ = _oauth_json_request("GET", meta_url, headers={"Accept": "application/json"})
+        except Exception:
+            continue
+        if status == 200 and isinstance(data, dict):
+            resource_meta = data
+            resource_meta["_metadataUrl"] = meta_url
+            break
+
+    if resource_meta.get("authorization_endpoint") and resource_meta.get("token_endpoint"):
+        resource_meta.setdefault("resource", mcp_url)
+        return resource_meta
+
+    resource = str(resource_meta.get("resource") or mcp_url)
+    auth_servers = resource_meta.get("authorization_servers") or []
+    if isinstance(auth_servers, str):
+        auth_servers = [auth_servers]
+    issuer = str(auth_servers[0]) if auth_servers else origin
+    as_meta = _discover_auth_server_metadata(issuer)
+    merged = dict(as_meta)
+    if resource_meta.get("scopes_supported"):
+        merged["scopes_supported"] = resource_meta.get("scopes_supported")
+    merged["resource"] = resource
+    merged["issuer"] = str(as_meta.get("issuer") or issuer)
+    return merged
+
+
+def _register_upstream_client(metadata: Dict[str, Any], redirect_uri: str) -> Dict[str, str]:
+    endpoint = str(metadata.get("registration_endpoint") or "").strip()
+    if not endpoint:
+        raise RuntimeError("The MCP OAuth server does not support dynamic client registration")
+    supported = metadata.get("token_endpoint_auth_methods_supported") or []
+    method = "none"
+    if isinstance(supported, list) and supported and "none" not in supported:
+        if "client_secret_post" in supported:
+            method = "client_secret_post"
+        elif "client_secret_basic" in supported:
+            method = "client_secret_basic"
+    body = {
+        "client_name": "DAM WhatsApp Agent",
+        "redirect_uris": [redirect_uri],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": method,
+    }
+    status, _, data, text = _oauth_json_request(
+        "POST", endpoint,
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        json_body=body, timeout=15.0,
+    )
+    if status not in (200, 201) or not isinstance(data, dict) or not data.get("client_id"):
+        raise RuntimeError(f"OAuth client registration failed ({status}): {text[:180]}")
+    return {
+        "clientId": str(data.get("client_id")),
+        "clientSecret": str(data.get("client_secret") or ""),
+        "authMethod": str(data.get("token_endpoint_auth_method") or method),
+    }
+
+
+def _oauth_token_request(token_endpoint: str, form: Dict[str, Any], client_id: str,
+                         client_secret: str = "", auth_method: str = "none") -> Dict[str, Any]:
+    headers = {"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"}
+    data = {str(k): str(v) for k, v in form.items() if v is not None and str(v) != ""}
+    if client_id:
+        data.setdefault("client_id", client_id)
+    if client_secret:
+        if auth_method == "client_secret_basic":
+            raw = base64.b64encode(f"{client_id}:{client_secret}".encode("utf-8")).decode("ascii")
+            headers["Authorization"] = f"Basic {raw}"
+        else:
+            data["client_secret"] = client_secret
+    status, _, parsed, text = _oauth_json_request(
+        "POST", token_endpoint, headers=headers, data=data, timeout=15.0,
+    )
+    if status not in (200, 201) or not isinstance(parsed, dict) or not parsed.get("access_token"):
+        raise RuntimeError(f"OAuth token exchange failed ({status}): {text[:180]}")
+    return parsed
+
+
+def _start_upstream_oauth(uid: str, tool_payload: Dict[str, Any], headers: Optional[Dict[str, str]]) -> str:
+    mcp_url = str(tool_payload.get("url") or "").strip()
+    metadata = _discover_oauth_metadata(mcp_url)
+    auth_endpoint = str(metadata.get("authorization_endpoint") or "")
+    if urlparse(auth_endpoint).scheme != "https" or not urlparse(auth_endpoint).netloc:
+        raise RuntimeError("OAuth authorization endpoint must be a public HTTPS URL")
+    if urlparse(str(metadata.get("token_endpoint") or "")).scheme != "https":
+        raise RuntimeError("OAuth token endpoint must be a public HTTPS URL")
+    redirect_uri = f"{_base_url(headers)}/api/tenant/tools/oauth/callback"
+    client = _register_upstream_client(metadata, redirect_uri)
+    verifier = secrets.token_urlsafe(48)
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).decode("ascii").rstrip("=")
+    state = secrets.token_urlsafe(24)
+    scopes = metadata.get("scopes_supported") or []
+    if isinstance(scopes, list):
+        scope = " ".join(str(s).strip() for s in scopes if str(s).strip())
+    else:
+        scope = str(scopes or "").strip()
+    pending = {
+        "state": state,
+        "uid": uid,
+        "tool": tool_payload,
+        "createdAt": time.time(),
+        "used": False,
+        "redirectUri": redirect_uri,
+        "tokenEndpoint": str(metadata.get("token_endpoint")),
+        "clientId": client["clientId"],
+        "clientSecret": client["clientSecret"],
+        "authMethod": client["authMethod"],
+        "codeVerifier": verifier,
+        "resource": str(metadata.get("resource") or mcp_url),
+        "scope": scope,
+    }
+    _UPSTREAM_OAUTH_PENDING[state] = pending
+    core._db_save_state(f"upstream_oauth:{state}", pending)
+    params = {
+        "response_type": "code",
+        "client_id": client["clientId"],
+        "redirect_uri": redirect_uri,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+        "state": state,
+    }
+    if scope:
+        params["scope"] = scope
+    if pending["resource"]:
+        params["resource"] = pending["resource"]
+    sep = "&" if "?" in auth_endpoint else "?"
+    return auth_endpoint + sep + urlencode(params)
+
+
+def _oauth_callback_page(message: str, ok: bool = False, redirect: str = "") -> Tuple[int, Dict[str, str], bytes]:
+    safe = html.escape(message)
+    script = f"<script>setTimeout(function(){{location.replace('{redirect}')}},600)</script>" if redirect else ""
+    link = f'<a href="{redirect or "/console#mcp"}">Continue to console</a>'
+    markup = (
+        "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+        "<title>DAM WhatsApp Agent</title><style>body{font:15px/1.5 system-ui,sans-serif;background:#f8fafc;color:#0b1220;"
+        "display:grid;place-items:center;min-height:100vh;margin:0;padding:20px}.card{max-width:520px;background:#fff;border:1px solid #e2e8f0;"
+        "border-radius:20px;padding:26px;box-shadow:0 20px 50px -30px rgba(15,23,42,.3)}h1{font-size:18px;margin:0 0 8px}"
+        "a{color:#0f9d73;font-weight:700}</style></head><body><div class='card'>"
+        f"<h1>{'Connected' if ok else 'Could not connect'}</h1><p>{safe}</p><p>{link}</p></div>{script}</body></html>"
+    )
+    return _html_response(200, markup)
+
+
+def _handle_upstream_oauth_callback(query: Dict[str, List[str]]) -> Tuple[int, Dict[str, str], bytes]:
+    state = str((query.get("state") or [""])[0]).strip()
+    pending = _UPSTREAM_OAUTH_PENDING.get(state)
+    if pending is None:
+        loaded = core._db_load_state(f"upstream_oauth:{state}") if state else None
+        pending = loaded if isinstance(loaded, dict) else None
+    if not pending or pending.get("used") or time.time() - float(pending.get("createdAt") or 0) > 900:
+        return _oauth_callback_page("This sign-in link is invalid or has expired. Please try adding the connection again.")
+    if query.get("error"):
+        detail = str((query.get("error_description") or query.get("error") or ["Authorization failed"])[0])
+        return _oauth_callback_page(f"Authorization was cancelled or failed: {detail}")
+    code = str((query.get("code") or [""])[0]).strip()
+    if not code:
+        return _oauth_callback_page("The OAuth provider did not return an authorization code.")
+    _UPSTREAM_OAUTH_PENDING.pop(state, None)
+    pending["used"] = True
+    core._db_save_state(f"upstream_oauth:{state}", pending)
+    try:
+        token_data = _oauth_token_request(
+            str(pending.get("tokenEndpoint") or ""),
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": str(pending.get("redirectUri") or ""),
+                "code_verifier": str(pending.get("codeVerifier") or ""),
+                "resource": str(pending.get("resource") or ""),
+            },
+            str(pending.get("clientId") or ""),
+            str(pending.get("clientSecret") or ""),
+            str(pending.get("authMethod") or "none"),
+        )
+    except Exception as exc:
+        return _oauth_callback_page(str(exc)[:300])
+    uid = str(pending.get("uid") or "")
+    tenant = get_tenant(uid)
+    tool = dict(pending.get("tool") or {})
+    access_token = str(token_data.get("access_token") or "")
+    refresh_token = str(token_data.get("refresh_token") or "")
+    expires_in = token_data.get("expires_in")
+    try:
+        expires_at = time.time() + float(expires_in) if expires_in else 0.0
+    except (TypeError, ValueError):
+        expires_at = 0.0
+    tool.update({
+        "id": f"tool_{secrets.token_hex(5)}",
+        "type": "mcp",
+        "auth": "oauth",
+        "authValue": security.encrypt_secret(access_token),
+        "oauthRefreshToken": security.encrypt_secret(refresh_token) if refresh_token else "",
+        "oauthExpiresAt": expires_at,
+        "oauthTokenEndpoint": str(pending.get("tokenEndpoint") or ""),
+        "oauthClientId": str(pending.get("clientId") or ""),
+        "oauthClientSecret": security.encrypt_secret(pending.get("clientSecret") or "") if pending.get("clientSecret") else "",
+        "oauthClientAuthMethod": str(pending.get("authMethod") or "none"),
+        "oauthResource": str(pending.get("resource") or ""),
+        "enabled": True,
+        "inLink": True,
+        "status": "ok",
+        "toolCount": 0,
+        "cacheAt": 0,
+        "createdAt": time.time(),
+    })
+    list_error = ""
+    try:
+        tools_list = tool_layer.mcp_list_tools(_tool_spec(tool, tenant))
+        tool["tools"] = tools_list
+        tool["toolCount"] = len(tools_list)
+        tool["cacheAt"] = time.time()
+    except Exception as exc:
+        tool["tools"] = []
+        tool["toolCount"] = 0
+        tool["status"] = "error"
+        list_error = str(exc)[:200]
+    tenant.setdefault("tools", []).append(tool)
+    save_tenant(uid, tenant)
+    if list_error:
+        return _oauth_callback_page(
+            f"Signed in, but the server did not return its tools yet: {list_error}. You can press Test in the console.",
+            ok=True, redirect="/console#mcp",
+        )
+    return _oauth_callback_page("OAuth connection complete. Opening your console…", ok=True, redirect="/console#mcp")
+
+
+def _refresh_tool_oauth(tenant: Dict[str, Any], tool: Dict[str, Any]) -> None:
+    if str(tool.get("auth") or "").lower() != "oauth":
+        return
+    endpoint = str(tool.get("oauthTokenEndpoint") or "").strip()
+    refresh_token = security.decrypt_secret(tool.get("oauthRefreshToken"))
+    if not endpoint or not refresh_token:
+        return
+    expires_at = float(tool.get("oauthExpiresAt") or 0)
+    if not expires_at or expires_at > time.time() + 30:
+        return
+    client_secret = security.decrypt_secret(tool.get("oauthClientSecret"))
+    try:
+        token_data = _oauth_token_request(
+            endpoint,
+            {
+                "grant_type": "refresh_token",
+                "refresh_token": refresh_token,
+                "resource": str(tool.get("oauthResource") or ""),
+            },
+            str(tool.get("oauthClientId") or ""),
+            client_secret,
+            str(tool.get("oauthClientAuthMethod") or "none"),
+        )
+    except Exception as exc:
+        raise RuntimeError(f"OAuth token refresh failed: {str(exc)[:220]}") from exc
+    tool["authValue"] = security.encrypt_secret(str(token_data.get("access_token") or ""))
+    if token_data.get("refresh_token"):
+        tool["oauthRefreshToken"] = security.encrypt_secret(str(token_data.get("refresh_token")))
+    expires_in = token_data.get("expires_in")
+    try:
+        tool["oauthExpiresAt"] = time.time() + float(expires_in) if expires_in else 0.0
+    except (TypeError, ValueError):
+        tool["oauthExpiresAt"] = 0.0
+    uid = str(tenant.get("uid") or "")
+    if uid:
+        save_tenant(uid, tenant)
 
 
 def _find_tool(tenant: Dict[str, Any], tool_id: str) -> Optional[Dict[str, Any]]:
@@ -965,7 +1318,7 @@ def execute_internal_tool(tenant: Dict[str, Any], descriptor: Dict[str, Any], ar
         if kind == "rest":
             result = tool_layer.call_rest_tool(descriptor.get("raw") or {}, args or {}, headers=_tool_headers(conn))
         else:
-            result = tool_layer.mcp_call_tool(_tool_spec(conn), str((descriptor.get("raw") or {}).get("name") or descriptor.get("name")), args or {})
+            result = tool_layer.mcp_call_tool(_tool_spec(conn, tenant), str((descriptor.get("raw") or {}).get("name") or descriptor.get("name")), args or {})
         return {"ok": bool(result.get("ok", True)), "text": str(result.get("text") or "")[:tool_layer.MAX_TOOL_RESULT_CHARS]}
     except Exception as exc:
         return {"ok": False, "text": f"Tool call failed: {str(exc)[:300]}"}
@@ -1631,6 +1984,8 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
     action = parts[2] if len(parts) > 2 else ""
     sub = "/".join(parts[3:]) if len(parts) > 3 else ""
     route_name = f"{action}/{sub}".strip("/")
+    if route_name == "tools/oauth/callback" and method == "GET":
+        return _handle_upstream_oauth_callback(query)
     payload: Dict[str, Any] = {}
     if method == "POST":
         parsed = _parse_body(body)
@@ -1780,13 +2135,8 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
                          "Enable ALLOW_STDIO on a self-hosted server to use them.",
             })
         auth = str(payload.get("auth") or "none").strip().lower()
-        if auth == "oauth":
-            return _json_response(400, {
-                "error": "OAuth for upstream MCP servers is not supported yet. "
-                         "Use a bearer token until OAuth is available.",
-            })
-        if auth not in ("none", "bearer"):
-            return _json_response(400, {"error": "Authentication must be none or bearer"})
+        if auth not in ("none", "bearer", "oauth"):
+            return _json_response(400, {"error": "Authentication must be none, bearer or oauth"})
         auth_value = str(payload.get("authValue") or "")
         read_only = bool(payload.get("readOnly", True))
         url = str(payload.get("url") or "").strip()
@@ -1795,6 +2145,10 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         if tool_type == "rest":
             if not url:
                 return _json_response(400, {"error": "API base URL is required"})
+            if auth == "oauth" and not auth_value:
+                return _json_response(400, {
+                    "error": "For REST connections choose bearer token auth or paste an OAuth access token.",
+                })
             try:
                 security.validate_url(url)
             except security.UnsafeURLError as exc:
@@ -1816,6 +2170,24 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
                 if not url:
                     return _json_response(400, {"error": "Server URL is required"})
                 transport = "sse" if transport == "sse" else "http"
+            if auth == "oauth" and not auth_value:
+                pending_tool = {
+                    "type": "mcp",
+                    "transport": transport,
+                    "name": name,
+                    "url": url,
+                    "command": command,
+                    "auth": "oauth",
+                    "readOnly": read_only,
+                    "endpoints": None,
+                }
+                try:
+                    auth_url = _start_upstream_oauth(uid, pending_tool, headers)
+                except Exception as exc:
+                    return _json_response(400, {
+                        "error": f"Could not start OAuth sign-in for this MCP server: {str(exc)[:280]}",
+                    })
+                return _json_response(200, {"ok": True, "requiresAuth": True, "authUrl": auth_url})
             spec = {"transport": transport, "url": url, "command": command, "auth": auth, "authValue": auth_value}
             try:
                 tools_list = tool_layer.mcp_list_tools(spec)
@@ -1852,7 +2224,7 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
             if tool.get("type") == "rest":
                 tools_list = tool_layer.build_rest_tools(tool.get("url") or "", tool.get("endpoints"), bool(tool.get("readOnly", True)))
             else:
-                tools_list = tool_layer.mcp_list_tools(_tool_spec(tool))
+                tools_list = tool_layer.mcp_list_tools(_tool_spec(tool, tenant))
             tool["tools"] = tools_list
             tool["toolCount"] = len(tools_list)
             tool["status"] = "ok"
@@ -2013,7 +2385,7 @@ def gateway_tool_definitions(tenant: Dict[str, Any], fetch: bool = True) -> List
             cache_at = float(conn.get("cacheAt") or 0)
             if not raw_tools or now - cache_at > MCP_CACHE_SECONDS:
                 try:
-                    raw_tools = tool_layer.mcp_list_tools(_tool_spec(conn))
+                    raw_tools = tool_layer.mcp_list_tools(_tool_spec(conn, tenant))
                     conn["tools"] = raw_tools
                     conn["toolCount"] = len(raw_tools)
                     conn["status"] = "ok"

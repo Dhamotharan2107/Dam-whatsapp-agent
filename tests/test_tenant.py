@@ -1195,12 +1195,204 @@ class PrivateChatAllowListTests(TenantBase):
         self.assertEqual(tool["auth"], "bearer")
         self.assertEqual(tool["command"], "")
         self.assertNotIn("rest-token", json.dumps(state))
-        status, _, rejected = self.call("POST", "/api/tenant/tools", {
-            "type": "mcp", "transport": "http", "name": "OAuth MCP",
-            "url": "https://mcp.example.com/mcp", "auth": "oauth", "authValue": "",
-        }, headers=self.headers_a)
+        with mock.patch.object(security, "validate_url", side_effect=lambda u: u), \
+                mock.patch.object(security, "safe_request", return_value=(404, {}, b"")):
+            status, _, rejected = self.call("POST", "/api/tenant/tools", {
+                "type": "mcp", "transport": "http", "name": "OAuth MCP",
+                "url": "https://mcp.example.com/mcp", "auth": "oauth", "authValue": "",
+            }, headers=self.headers_a)
         self.assertEqual(status, 400)
         self.assertIn("oauth", rejected["error"].lower())
+        status, _, rest_oauth = self.call("POST", "/api/tenant/tools", {
+            "type": "rest", "transport": "rest", "name": "REST OAuth",
+            "url": "https://api.example.com/v1", "auth": "oauth", "authValue": "",
+        }, headers=self.headers_a)
+        self.assertEqual(status, 400)
+        self.assertIn("paste", rest_oauth["error"].lower())
+
+
+class UpstreamOAuthTests(TenantBase):
+    MCP_URL = "https://mcp.example.com/mcp"
+    AUTH_BASE = "https://auth.example.com"
+
+    def _fake_http(self, calls):
+        resource_meta = {
+            "resource": self.MCP_URL,
+            "authorization_servers": [self.AUTH_BASE],
+            "scopes_supported": ["mcp:tools"],
+        }
+        auth_meta = {
+            "issuer": self.AUTH_BASE,
+            "authorization_endpoint": f"{self.AUTH_BASE}/authorize",
+            "token_endpoint": f"{self.AUTH_BASE}/token",
+            "registration_endpoint": f"{self.AUTH_BASE}/register",
+            "token_endpoint_auth_methods_supported": ["client_secret_post"],
+            "scopes_supported": ["offline_access"],
+        }
+
+        def fake(method, url, **kwargs):
+            calls.append({"method": method, "url": url, **kwargs})
+            if url == self.MCP_URL and method == "POST":
+                return 401, {
+                    "WWW-Authenticate": 'Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource"',
+                }, b""
+            if url == "https://mcp.example.com/.well-known/oauth-protected-resource":
+                return 200, {}, json.dumps(resource_meta).encode()
+            if url == f"{self.AUTH_BASE}/.well-known/oauth-authorization-server":
+                return 200, {}, json.dumps(auth_meta).encode()
+            if url == f"{self.AUTH_BASE}/register":
+                return 201, {}, json.dumps({
+                    "client_id": "cid", "client_secret": "csecret",
+                    "token_endpoint_auth_method": "client_secret_post",
+                }).encode()
+            if url == f"{self.AUTH_BASE}/token":
+                return 200, {}, json.dumps({
+                    "access_token": "at-1", "refresh_token": "rt-1",
+                    "expires_in": 3600, "token_type": "Bearer",
+                }).encode()
+            return 404, {}, b""
+
+        return fake
+
+    def test_oauth_start_callback_stores_encrypted_tokens_and_is_single_use(self):
+        calls = []
+        payload = {
+            "type": "mcp", "transport": "http", "name": "OAuth MCP",
+            "url": self.MCP_URL, "auth": "oauth", "authValue": "",
+        }
+        with mock.patch.object(security, "validate_url", side_effect=lambda u: u), \
+                mock.patch.object(security, "safe_request", side_effect=self._fake_http(calls)):
+            status, _, started = self.call("POST", "/api/tenant/tools", payload, headers=self.headers_a)
+        self.assertEqual(status, 200, started)
+        self.assertTrue(started["ok"])
+        self.assertTrue(started["requiresAuth"])
+        auth_url = started["authUrl"]
+        self.assertTrue(auth_url.startswith(f"{self.AUTH_BASE}/authorize?"))
+        query = parse_qs(urlparse(auth_url).query)
+        self.assertEqual(query["response_type"], ["code"])
+        self.assertEqual(query["client_id"], ["cid"])
+        self.assertEqual(query["redirect_uri"], [
+            "https://dam-whatsapp-agent.vercel.app/api/tenant/tools/oauth/callback",
+        ])
+        self.assertEqual(query["code_challenge_method"], ["S256"])
+        self.assertEqual(query["scope"], ["mcp:tools"])
+        self.assertEqual(query["resource"], [self.MCP_URL])
+        self.assertEqual(len(query["code_challenge"][0]), 43)
+        self.assertEqual(group_agent.get_tenant("uidA")["tools"], [])
+
+        state = query["state"][0]
+        tool_list = [{"name": "search", "description": "Search docs",
+                      "inputSchema": {"type": "object", "properties": {}}}]
+        with mock.patch.object(security, "validate_url", side_effect=lambda u: u), \
+                mock.patch.object(security, "safe_request", side_effect=self._fake_http(calls)), \
+                mock.patch.object(tool_layer, "mcp_list_tools", return_value=tool_list) as list_mock:
+            status, headers, page = self.call(
+                "GET", "/api/tenant/tools/oauth/callback",
+                query={"code": ["auth-code"], "state": [state]},
+            )
+        self.assertEqual(status, 200)
+        self.assertIn("text/html", headers["Content-Type"])
+        self.assertIn("Connected", page)
+        self.assertIn("/console#mcp", page)
+        token_call = [c for c in calls if c["url"] == f"{self.AUTH_BASE}/token"][0]
+        form = token_call["data"]
+        self.assertEqual(form["grant_type"], "authorization_code")
+        self.assertEqual(form["code"], "auth-code")
+        self.assertEqual(form["client_id"], "cid")
+        self.assertEqual(form["client_secret"], "csecret")
+        self.assertEqual(form["resource"], self.MCP_URL)
+        challenge = base64.urlsafe_b64encode(
+            hashlib.sha256(form["code_verifier"].encode()).digest()
+        ).decode().rstrip("=")
+        self.assertEqual(challenge, query["code_challenge"][0])
+        list_mock.assert_called_once()
+        spec = list_mock.call_args.args[0]
+        self.assertEqual(spec["auth"], "oauth")
+        self.assertEqual(spec["authValue"], "at-1")
+
+        stored = group_agent.get_tenant("uidA")["tools"][0]
+        self.assertEqual(stored["name"], "OAuth MCP")
+        self.assertEqual(stored["auth"], "oauth")
+        self.assertEqual(stored["status"], "ok")
+        self.assertEqual(stored["toolCount"], 1)
+        self.assertTrue(stored["authValue"].startswith("enc:"))
+        self.assertTrue(stored["oauthRefreshToken"].startswith("enc:"))
+        self.assertTrue(stored["oauthClientSecret"].startswith("enc:"))
+        self.assertEqual(security.decrypt_secret(stored["authValue"]), "at-1")
+        self.assertEqual(security.decrypt_secret(stored["oauthRefreshToken"]), "rt-1")
+        self.assertEqual(security.decrypt_secret(stored["oauthClientSecret"]), "csecret")
+        self.assertGreater(stored["oauthExpiresAt"], time.time() + 3000)
+        state_payload = self.call("GET", "/api/tenant/state", headers=self.headers_a)[2]
+        self.assertEqual(state_payload["tools"][0]["auth"], "oauth")
+        self.assertNotIn("at-1", json.dumps(state_payload))
+
+        # Callback state cannot be replayed.
+        with mock.patch.object(security, "validate_url", side_effect=lambda u: u), \
+                mock.patch.object(security, "safe_request", side_effect=self._fake_http(calls)), \
+                mock.patch.object(tool_layer, "mcp_list_tools", return_value=tool_list):
+            status, _, replay = self.call(
+                "GET", "/api/tenant/tools/oauth/callback",
+                query={"code": ["again"], "state": [state]},
+            )
+        self.assertEqual(status, 200)
+        self.assertIn("invalid or has expired", replay)
+        self.assertEqual(len(group_agent.get_tenant("uidA")["tools"]), 1)
+
+    def test_oauth_refresh_updates_tokens_and_uses_client_secret_basic(self):
+        tenant = group_agent.get_tenant("uidA")
+        tools = [{"name": "send", "description": "Send mail",
+                  "inputSchema": {"type": "object", "properties": {}}}]
+        tool = {
+            "id": "tool_refresh", "type": "mcp", "transport": "http", "name": "Mail MCP",
+            "url": self.MCP_URL, "auth": "oauth",
+            "authValue": security.encrypt_secret("old-access"),
+            "oauthRefreshToken": security.encrypt_secret("rt-old"),
+            "oauthExpiresAt": time.time() + 3600,
+            "oauthTokenEndpoint": f"{self.AUTH_BASE}/token",
+            "oauthClientId": "cid",
+            "oauthClientSecret": security.encrypt_secret("csecret"),
+            "oauthClientAuthMethod": "client_secret_basic",
+            "oauthResource": self.MCP_URL,
+            "enabled": True, "inLink": True, "status": "ok",
+            "toolCount": 1, "tools": tools, "cacheAt": 0,
+        }
+        tenant["tools"].append(tool)
+        group_agent.save_tenant("uidA", tenant)
+
+        # Fresh tokens are not refreshed.
+        with mock.patch.object(security, "safe_request") as safe:
+            spec = group_agent._tool_spec(tool, tenant)
+        safe.assert_not_called()
+        self.assertEqual(spec["authValue"], "old-access")
+
+        def fake_token(method, url, **kwargs):
+            self.assertEqual(method, "POST")
+            self.assertEqual(url, f"{self.AUTH_BASE}/token")
+            return 200, {}, json.dumps({
+                "access_token": "new-access", "refresh_token": "rt-new",
+                "expires_in": 7200, "token_type": "Bearer",
+            }).encode()
+
+        tool["oauthExpiresAt"] = time.time() - 60
+        with mock.patch.object(security, "safe_request", side_effect=fake_token) as safe, \
+                mock.patch.object(tool_layer, "mcp_list_tools", return_value=tools) as list_mock:
+            status, _, tested = self.call(
+                "POST", "/api/tenant/tools/test", {"id": "tool_refresh"}, headers=self.headers_a,
+            )
+        self.assertEqual(status, 200, tested)
+        self.assertEqual(tested["toolCount"], 1)
+        args, kwargs = safe.call_args
+        self.assertEqual(kwargs["data"]["grant_type"], "refresh_token")
+        self.assertEqual(kwargs["data"]["refresh_token"], "rt-old")
+        self.assertEqual(kwargs["data"]["client_id"], "cid")
+        self.assertNotIn("client_secret", kwargs["data"])
+        expected = base64.b64encode(b"cid:csecret").decode("ascii")
+        self.assertEqual(kwargs["headers"]["Authorization"], f"Basic {expected}")
+        self.assertEqual(list_mock.call_args.args[0]["authValue"], "new-access")
+        stored = group_agent.get_tenant("uidA")["tools"][0]
+        self.assertEqual(security.decrypt_secret(stored["authValue"]), "new-access")
+        self.assertEqual(security.decrypt_secret(stored["oauthRefreshToken"]), "rt-new")
+        self.assertGreater(stored["oauthExpiresAt"], time.time() + 7000)
 
 
 if __name__ == "__main__":
