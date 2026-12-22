@@ -66,9 +66,9 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 <header>
   <div class="logo"><i>D</i><span id="brand">DAM WhatsApp Agent</span></div>
   <nav aria-label="Pages">
-    <button data-p="dash" class="on">Dashboard</button><button data-p="mcp">Multi-MCP</button><button data-p="link">My MCP link</button><button data-p="chat">Chat</button><button data-p="set">Settings</button>
+    <button data-p="dash" class="on">Dashboard</button><button data-p="mcp">Multi-MCP</button><button data-p="link">My MCP link</button><button data-p="chat">Chat</button>
   </nav>
-  <a class="pill" href="/logout" style="text-decoration:none">Logout</a>
+  <button class="pill hide" data-p="set">Settings</button><a class="pill" href="/logout" style="text-decoration:none">Logout</a>
 </header>
 <main>
 <div id="demo" class="banner" hidden>Preview mode: the server is not reachable, so changes stay in this page only.</div>
@@ -142,6 +142,12 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
     <label for="wTok">WaGate token</label><input id="wTok" type="password" autocomplete="off">
     <button class="btn p" id="saveWa" style="margin-top:18px">Save and check connection</button> <span id="waStatus" class="tag n"></span></div>
   <div class="card"><h2>Groups</h2><p class="sub">The assistant answers only in groups you switch on, when someone tags the number or replies to it.</p><div id="groups"></div><button class="btn s" id="refGroups" style="margin-top:12px">Refresh groups</button></div></div>
+  <div class="card"><h2>Private chats</h2>
+    <p class="sub">When someone messages your number directly, the assistant answers only if their number is on this list. Everyone else gets no reply.</p>
+    <label class="sw"><input type="checkbox" id="pOn"> Answer private messages from allowed numbers</label>
+    <label class="sw" style="margin-top:10px"><input type="checkbox" id="pGrp"> In groups, only allowed numbers can trigger the assistant</label>
+    <div class="two"><div><label for="pNum">Phone number with country code</label><input id="pNum" placeholder="+91 98765 43210" inputmode="tel"></div><div><label for="pName">Name</label><input id="pName" placeholder="Raja"></div></div>
+    <button class="btn p" id="addNum" style="margin-top:14px">Add number</button><div id="nums" style="margin-top:10px"></div></div>
   <div class="card"><h2>AI model</h2>
     <div class="two"><div><label for="mKey">NVIDIA API key</label><input id="mKey" type="password" autocomplete="off"></div>
     <div><label for="mModel">Model</label><select id="mModel"><option value="nvidia/nemotron-3.5-lightning-30b-a3b">Nemotron 3.5 Lightning (fast)</option><option value="nvidia/nemotron-3-ultra-550b-a55b">Nemotron 3 Ultra (stronger)</option></select></div></div>
@@ -155,11 +161,11 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 
 <script>
 /* Server contract: see CLI_PROMPT.md. Add your login headers in authHeaders(). */
-const API='/api/tenant',authHeaders=()=>{try{const s=JSON.parse(localStorage.getItem('wa-auth-v2')||'null');if(s&&s.uid&&s.token){const h={'X-User-Id':s.uid,'X-Session-Token':s.token};try{h['X-User-Session']=encodeURIComponent(JSON.stringify(s))}catch(e){}return h}}catch(e){}return {}};
+const API='/api/tenant',authHeaders=()=>({});
 let S={brand:'DAM WhatsApp Agent',account:{name:'there',uid:'uid0000',email:'',phone:''},allowStdio:false,
  whatsapp:{connected:false,wagateUrl:'',deviceId:'',hasToken:false,webhookUrl:'https://your-app.vercel.app/uid0000/webhook'},
  groups:[{id:'1@g.us',name:'Management',enabled:false},{id:'2@g.us',name:'Collections',enabled:false}],tools:[],stats:{},activity:[],
- mcpLink:{url:'https://your-app.vercel.app/yourname/mcp',clients:[],wa:{enabled:true,groups:[],direct:false}},
+ privateChat:{enabled:false,limitGroups:false,numbers:[]},mcpLink:{url:'https://your-app.vercel.app/yourname/mcp',clients:[],wa:{enabled:true,groups:[],direct:false}},
  model:{hasKey:false,model:'nvidia/nemotron-3.5-lightning-30b-a3b',prompt:'',confirm:'ask',perPerson:20,perGroup:60}};
 let demo=false;
 const $=s=>document.querySelector(s),esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -196,6 +202,8 @@ function render(){
   const ws=$('#waStatus');ws.textContent=W.connected?'Connected':'Not connected';ws.className='tag '+(W.connected?'':'n');
   $('#groups').innerHTML=S.groups.length?S.groups.map((g,i)=>`<div class="item"><div><b>${esc(g.name)}</b><small>${esc(g.id)}</small></div><label class="sw"><input type="checkbox" data-g="${i}" ${g.enabled?'checked':''}> Answer here</label></div>`).join(''):empty('No groups yet.','Link your number, then refresh.');
   $('#mKey').placeholder=M.hasKey?'Saved. Type to replace.':'nvapi-...';$('#mModel').value=M.model;$('#mConf').value=M.confirm;$('#mPrompt').value=M.prompt||'';$('#mPer').value=M.perPerson;$('#mGrp').value=M.perGroup;
+  const P=S.privateChat;$('#pOn').checked=P.enabled;$('#pGrp').checked=P.limitGroups;
+  $('#nums').innerHTML=P.numbers.length?P.numbers.map(n=>`<div class="item"><div><b>${esc(n.name||'Allowed number')}</b><small>+${esc(n.number)}</small></div><button class="btn s" data-rn="${esc(n.number)}">Remove</button></div>`).join(''):empty('No allowed numbers yet.','Unknown numbers are ignored until you add them here.');
   $('#cmdNote').textContent=S.allowStdio?'Runs on the server.':'Local commands run on the server, so they are off for hosted accounts.';
 }
 function form(){const t=$('#tTr').value;$('#urlBox').hidden=t==='stdio';$('#cmdBox').hidden=t!=='stdio';$('#restBox').hidden=t!=='rest';$('#tokBox').style.visibility=$('#tAuth').value==='bearer'?'visible':'hidden';$('#tUrlL').textContent=t==='rest'?'API base URL':'Server URL'}
@@ -204,13 +212,21 @@ const saveWaLink=()=>{const b={enabled:$('#lWa').checked,direct:$('#lDirect').ch
 document.addEventListener('click',async e=>{
   const p=e.target.closest('[data-p]');if(p)return show(p.dataset.p);
   const rv=e.target.closest('[data-rv]');if(rv)return act('/link/revoke',{id:rv.dataset.rv},()=>S.mcpLink.clients=S.mcpLink.clients.filter(c=>c.id!==rv.dataset.rv));
+  const rn=e.target.closest('[data-rn]');if(rn)return act('/allowed',{action:'remove',number:rn.dataset.rn},()=>S.privateChat.numbers=S.privateChat.numbers.filter(n=>n.number!==rn.dataset.rn));
   const d=e.target.closest('[data-del]');if(d){const i=+d.dataset.del;return act('/tools/delete',{id:S.tools[i].id},()=>S.tools.splice(i,1))}
   const t=e.target.closest('[data-test]');if(t){const x=S.tools[+t.dataset.test];try{const r=await api('/tools/test',{id:x.id});toast(r.toolCount+' tools found');load()}catch(err){toast(demo?'Preview mode: connect the server to test':err.message)}}});
+const saveAllow=()=>{const b={enabled:$('#pOn').checked,limitGroups:$('#pGrp').checked};act('/allowed/settings',b,()=>Object.assign(S.privateChat,b))};
 document.addEventListener('change',e=>{const d=e.target.dataset;
+  if(e.target.id==='pOn'||e.target.id==='pGrp')return saveAllow();
   if(e.target.id==='lWa'||e.target.id==='lDirect'||d.s!==undefined)return saveWaLink();
   if(d.l!==undefined){const t=S.tools[+d.l];act('/link/tool',{id:t.id,inLink:e.target.checked},()=>t.inLink=e.target.checked)}
   if(d.on!==undefined){const t=S.tools[+d.on];act('/tools/toggle',{id:t.id,enabled:e.target.checked},()=>t.enabled=e.target.checked)}
   if(d.g!==undefined){const g=S.groups[+d.g];act('/groups',{id:g.id,enabled:e.target.checked},()=>g.enabled=e.target.checked)}});
+$('#addNum').onclick=async()=>{const number=$('#pNum').value.replace(/\D/g,'');
+  if(number.length<8||number.length>15)return toast('Enter the full number with country code, for example +91 98765 43210');
+  if(S.privateChat.numbers.some(n=>n.number===number))return toast('That number is already on the list');
+  const b={action:'add',number,name:$('#pName').value.trim()};
+  const r=await act('/allowed',b,()=>S.privateChat.numbers.push({number,name:b.name}));if(r){$('#pNum').value=$('#pName').value='';toast('Number added')}};
 $('#copyHook').onclick=()=>{navigator.clipboard?.writeText(S.whatsapp.webhookUrl);toast('Webhook URL copied')};
 $('#copyLink').onclick=()=>{navigator.clipboard?.writeText($('#lUrl').value);toast('Link copied')};
 $('#testLink').onclick=async()=>{$('#lTest').textContent='Testing...';try{const r=await api('/link/test',{});$('#lTest').textContent=r.toolCount+' tools found: '+r.tools.slice(0,4).join(', ')+(r.tools.length>4?'...':'')}catch(e){$('#lTest').textContent=demo?'Preview mode: connect the server to test.':e.message}};
