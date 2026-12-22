@@ -29,6 +29,10 @@ STATUS_TEXT = {
 
 def _original_path(environ):
     """Prefer the pre-rewrite path when Vercel forwards to /api/index."""
+    qs = parse_qs(environ.get("QUERY_STRING", ""))
+    orig = (qs.get("__orig_path") or [None])[0]
+    if orig:
+        return orig.split("?", 1)[0]
     for key in ("HTTP_X_VERCEL_ORIGINAL_PATH", "HTTP_X_VERCEL_REWRITE_PATH", "HTTP_X_ORIGINAL_PATH"):
         value = environ.get(key)
         if value and (value.startswith(("/api/", "/hook/", "/oauth/", "/.well-known/")) or "/webhook" in value or value.endswith("/mcp") or value.split("?", 1)[0] in ("/", "/app", "/console", "/login", "/register")):

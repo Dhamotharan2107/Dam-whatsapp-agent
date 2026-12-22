@@ -45,7 +45,7 @@
     { "source": "/oauth/:action", "destination": "/api/index" },
     { "source": "/.well-known/oauth-protected-resource/:username/mcp", "destination": "/api/index" },
     { "source": "/.well-known/oauth-authorization-server", "destination": "/api/index" },
-    { "source": "/:username/mcp", "destination": "/api/index" },
+    { "source": "/:username/mcp", "destination": "/api/index?__orig_path=/:username/mcp" },
     { "source": "/:uid/webhook", "destination": "/api/webhook?uid=:uid" }
   ]
 }
