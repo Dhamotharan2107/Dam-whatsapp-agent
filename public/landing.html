@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DAM WhatsApp Agent: business answers inside WhatsApp</title>
+<meta http-equiv="Cache-Control" content="no-store">
+<meta http-equiv="refresh" content="0; url=/console#chat">
+<title>DAM WhatsApp Agent</title>
 <style>
 :root{--bg:#f7faf9;--card:#fff;--ink:#0e1a24;--mute:#5a6a78;--line:#e3eaea;--g:#0f9d73;--g2:#0a7a59;--tint:#e9f7f1;--bad:#b42318;--sh:0 24px 50px -28px rgba(10,60,50,.45);color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#0b1210;--card:#121b18;--ink:#e8f0ec;--mute:#93a99f;--line:#22302a;--g:#2cc593;--g2:#1fa57a;--tint:#14302a;--bad:#ff8a80;--sh:none;color-scheme:dark}}
@@ -30,7 +32,7 @@ h2{font-size:clamp(26px,3.2vw,36px);letter-spacing:-.02em;line-height:1.2;margin
 .msg{display:flex;gap:10px;margin-top:10px;font-size:14px;line-height:1.45}.msg:first-child{margin-top:0}
 .msg img{width:32px;height:32px;border-radius:50%;flex:none;background:var(--tint)}
 .msg b{display:block;font-size:12px}.msg .t{background:var(--bg);border-radius:12px;padding:8px 12px}
-.msg.bot .t{background:var(--tint)}.msg.bot i{width:32px;height:32px;border-radius:50%;background:var(--g);color:#fff;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700;flex:none}
+.msg.bot .t{background:var(--tint)}.msg.bot i{width:32px;height:32px;border-radius:50%;background:var(--g);color:#fff;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700;flex-none}
 .chip{display:block;margin-top:6px;font:11.5px ui-monospace,Menlo,monospace;color:var(--g2)}
 .s{padding-block:64px}.head{max-width:560px;margin-bottom:34px}
 .cols{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
@@ -48,7 +50,7 @@ h2{font-size:clamp(26px,3.2vw,36px);letter-spacing:-.02em;line-height:1.2;margin
 .plan .tg{position:absolute;top:-13px;left:24px;background:var(--g);color:#fff;font-size:12px;font-weight:700;padding:3px 12px;border-radius:99px}
 .price{font-size:38px;font-weight:800;letter-spacing:-.02em;line-height:1.15;margin:16px 0 2px}.price small{font-size:14px;font-weight:500;color:var(--mute)}
 .plan ul{list-style:none;padding:0;margin:20px 0 26px;flex:1}.plan li{padding:5px 0 5px 28px;position:relative;color:var(--mute);font-size:15px}
-.faq{max-width:740px}.faq details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:10px}.faq summary{cursor:pointer;font-weight:600}.faq p{margin:10px 0 0;color:var(--mute)}
+.faq{max-width:740px}.faq details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:10px}.faq summary{cursor:pointer}.faq p{margin:10px 0 0;color:var(--mute)}
 .cta{background:linear-gradient(135deg,var(--g2),var(--g));border-radius:28px;color:#fff;padding:48px;text-align:center}.cta p{color:#d9f6ea;margin:0 0 22px}.cta .btn{border:0;color:var(--g2)}
 footer{border-top:1px solid var(--line);padding-block:30px;color:var(--mute);font-size:14px}footer .wrap{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap}footer a{margin-left:16px;text-decoration:none}
 .auth{display:grid;grid-template-columns:1fr 1fr;min-height:calc(100vh - 59px)}
@@ -75,8 +77,7 @@ input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--
 .cl{padding:22px;min-height:290px}.cl .msg{margin-top:14px}.cl .msg:first-child{margin-top:0}
 .msg{display:flex;gap:10px;font-size:14px;line-height:1.5}.msg img{width:32px;height:32px;border-radius:50%;flex:none;background:var(--tint)}
 .msg b{display:block;font-size:12px}.msg .t{background:var(--bg);border-radius:14px;padding:9px 13px}.msg.bot .t{background:var(--tint)}
-.msg.bot i{width:32px;height:32px;border-radius:50%;background:var(--g);color:#fff;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700;flex:none}
-.chip{display:block;margin-top:6px;font:11.5px ui-monospace,Menlo,monospace;color:var(--g2)}
+.msg.bot i{width:32px;height:32px;border-radius:50%;background:var(--g);color:#fff;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:700;flex-none}
 .qr{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0 0 42px}.qr span{font-size:12.5px;font-weight:600;color:var(--g2);border:1px solid color-mix(in srgb,var(--g) 40%,transparent);background:var(--tint);padding:4px 12px;border-radius:99px}
 .side{border-left:1px solid var(--line);padding:18px;display:flex;flex-direction:column;gap:12px;background:color-mix(in srgb,var(--bg) 60%,var(--card))}
 .bx{border:1px solid var(--line);border-radius:14px;padding:12px 14px;background:var(--card)}.bx small{display:block;font-size:11px;color:var(--mute);font-weight:600}.bx b{display:block;font-size:14px}.bx em{font-style:normal;font-size:12px;color:var(--g2)}.bx em:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--g);margin-right:6px}
@@ -86,10 +87,7 @@ input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--
 @keyframes typ{0%{opacity:0;max-height:0;margin-top:0}12%,88%{opacity:1;max-height:50px;margin-top:14px}100%{opacity:0;max-height:0;margin-top:0}}
 .typing .t span{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--g);margin:5px 2px;animation:dot 1s infinite}.typing .t span:nth-child(2){animation-delay:.15s}.typing .t span:nth-child(3){animation-delay:.3s}
 @keyframes dot{50%{opacity:.25}}
-@media(max-width:860px){.win .body{grid-template-columns:1fr}.side{border-left:0;border-top:1px solid var(--line);flex-direction:row;flex-wrap:wrap}.bx{flex:1;min-width:140px}.tb span{margin-left:6px}}
-@media(prefers-reduced-motion:reduce){.a{opacity:1;animation:none}.typing{display:none}.typing .t span{animation:none}}
-@media(max-width:860px){.hero,.cols,.plans,.band,.auth,.two{grid-template-columns:1fr}.hero{padding-block:36px 40px}.chat{left:12px}.aside{min-height:200px;padding:30px 6vw}.nl.hide{display:none}.cta{padding:32px 20px}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media(max-width:860px){.win .body{grid-template-columns:1fr}.side{border-left:0;border-top:1px solid var(--line);flex-direction:row;flex-wrap:wrap}.bx{flex:1;min-width:140px}.tb span{margin-left:6px}}.auth .aside{padding:30px 4vw}.auth .form{max-width:100%}.hero{grid-template-columns:1fr;padding:36px 20px}.cols,.plans,.band,.two{grid-template-columns:1fr}.cols{gap:16px}.plan,.step,.feat{padding:16px}.photo{aspect-ratio:1/1}.chat{left:12px}.aside{min-height:200px;padding:30px 6vw}.nl.hide{display:none}.cta{padding:32px 20px}}.ticks{margin:10px 0 0}.ticks li{padding:4px 0}.brand small{display:none}.hide{display:none}@media(max-width:560px){.auth{grid-template-columns:1fr}.aside{min-height:200px;padding:20px 4vw}.form{padding:32px 4vw}.two{grid-template-columns:1fr}}.hero{padding:24px 16px}.cols{gap:12px}.plan,.step,.feat{padding:12px}.photo{aspect-ratio:1}.ticks{margin:6px 0 0}.ticks li{padding:3px 0}.brand small{display:none}}.qrcode{max-width:180px}.chip{font-size:10px;padding:4px 8px}.price{font-size:24px}.plan .tg{font-size:10px;padding:2px 8px}.plan ul{margin:12px 0 12px}.plan li{font-size:12px}.lead{font-size:15px}.cta .btn{padding:10px 16px;font-size:13px}}.footer .wrap{flex-direction:column;gap:10px}.footer span{text-align:left}.footer a{margin-left:0;margin-top:8px}
 </style>
 </head>
 <body>
@@ -101,77 +99,77 @@ input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--
 
 <div class="view on" id="v-home">
  <div class="heroC"><div class="wrap">
-  <span class="badge">AI WhatsApp automation, simplified</span>
-  <h1>Turn WhatsApp into your team’s smartest <em>assistant.</em></h1>
-  <p class="lead">Connect your WhatsApp, add your AI model and tools, and launch an assistant that answers from your own data. No code needed on the hosted plan.</p>
-  <div class="ctas"><a class="btn p big" href="#register">Get started</a><button class="btn big" data-go="pricing">View pricing</button></div>
-  <ul class="tk"><li>No setup files</li><li>One link for ChatGPT and Claude</li><li>Ready for MCP tools</li></ul>
-  <div class="win" aria-label="Example conversation">
-    <div class="tb"><i></i><i></i><i></i><span>DAM WhatsApp Agent</span><b>Live</b></div>
-    <div class="body">
-      <div class="cl">
-        <div class="msg a" style="animation-delay:.5s"><img data-k="a1" alt=""><div class="t"><b>Priya</b>@Assistant how many orders came in today?</div></div>
-        <div class="msg bot typing"><i>AI</i><div class="t"><span></span><span></span><span></span></div></div>
-        <div class="msg bot a" style="animation-delay:3s"><i>AI</i><div class="t"><b>Assistant</b>42 orders so far, worth ₹1.86 lakh. 5 are waiting for payment.<span class="chip">orders__daily_summary ran in 1.2s</span></div></div>
-        <div class="qr a" style="animation-delay:3.6s"><span>Show pending</span><span>Top customers</span><span>Send report</span></div>
-      </div>
-      <div class="side">
-        <div class="bx"><small>Active assistant</small><b>Sales assistant</b><em>Online</em></div>
-        <div class="bx"><small>Connections</small><b>WaGate and NVIDIA</b><em>Connected</em></div>
-        <div class="bx"><small>Tools</small><b>3 MCP servers</b><em>12 tools ready</em></div>
-      </div>
-    </div>
-  </div>
-  <p class="works">Works with <span>WhatsApp</span><span>ChatGPT</span><span>Claude</span><span>NVIDIA</span><span>MCP</span></p>
- </div></div>
+   <span class="badge">AI WhatsApp automation, simplified</span>
+   <h1>Turn WhatsApp into your team’s smartest <em>assistant.</em></h1>
+   <p class="lead">Connect your WhatsApp, add your AI model and tools, and launch an assistant that answers from your own data. No code needed on the hosted plan.</p>
+   <div class="ctas"><a class="btn p big" href="#register">Get started</a><button class="btn big" data-go="pricing">View pricing</button></div>
+   <ul class="tk"><li>No setup files</li><li>One link for ChatGPT and Claude</li><li>Ready for MCP tools</li></ul>
+   <div class="win" aria-label="Example conversation">
+     <div class="tb"><i></i><i></i><i></i><span>DAM WhatsApp Agent</span><b>Live</b></div>
+     <div class="body">
+       <div class="cl">
+         <div class="msg a" style="animation-delay:.5s"><img data-k="a1" alt=""><div class="t"><b>Priya</b>@Assistant how many orders came in today?</div></div>
+         <div class="msg bot typing"><i>AI</i><div class="t"><span></span><span></span><span></span></div></div>
+         <div class="msg bot a" style="animation-delay:3s"><i>AI</i><div class="t"><b>Assistant</b>42 orders so far, worth ₹1.86 lakh. 5 are waiting for payment.<span class="chip">orders__daily_summary ran in 1.2s</span></div></div>
+         <div class="qr a" style="animation-delay:3.6s"><span>Show pending</span><span>Top customers</span><span>Send report</span></div>
+       </div>
+       <div class="side">
+         <div class="bx"><small>Active assistant</small><b>Sales assistant</b><em>Online</em></div>
+         <div class="bx"><small>Connections</small><b>WaGate and NVIDIA</b><em>Connected</em></div>
+         <div class="bx"><small>Tools</small><b>3 MCP servers</b><em>12 tools ready</em></div>
+       </div>
+     </div>
+   </div>
+   <p class="works">Works with <span>WhatsApp</span><span>ChatGPT</span><span>Claude</span><span>NVIDIA</span><span>MCP</span></p>
+  </div></div>
 
  <section class="s" id="how"><div class="wrap">
-  <div class="head"><h2>Up and running in three steps</h2><p class="muted" style="margin:0">No technical work on the hosted plan.</p></div>
-  <div class="cols">
-    <div class="step"><em>1</em><h3>Link your WhatsApp</h3><p>Connect your business number and choose the groups the assistant can answer in.</p></div>
-    <div class="step"><em>2</em><h3>Connect your tools</h3><p>Add your software and APIs. You decide which ones the assistant can use.</p></div>
-    <div class="step"><em>3</em><h3>Ask in the group</h3><p>Tag the assistant with a question. It checks your tools and replies in the chat.</p></div>
-  </div></div></section>
+   <div class="head"><h2>Up and running in three steps</h2><p class="muted" style="margin:0">No technical work on the hosted plan.</p></div>
+   <div class="cols">
+     <div class="step"><em>1</em><h3>Link your WhatsApp</h3><p>Connect your business number and choose the groups the assistant can answer in.</p></div>
+     <div class="step"><em>2</em><h3>Connect your tools</h3><p>Add your software and APIs. You decide which ones the assistant can use.</p></div>
+     <div class="step"><em>3</em><h3>Ask in the group</h3><p>Tag the assistant with a question. It checks your tools and replies in the chat.</p></div>
+   </div></div></section>
 
  <section class="s" id="features"><div class="wrap">
-  <div class="head"><h2>Everything your team needs</h2><p class="muted" style="margin:0">Simple to use, careful with your data.</p></div>
-  <div class="cols">
-    <div class="feat"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.2A8 8 0 1 1 21 12z"/></svg><h3>Works in your groups</h3><p>Answers when it is tagged or replied to. Stays quiet the rest of the time.</p></div>
-    <div class="feat"><svg viewBox="0 0 24 24"><path d="M9 3v6M15 3v6M6 9h12v4a6 6 0 0 1-12 0zM12 19v2"/></svg><h3>Connects to your tools</h3><p>Use MCP servers or your own APIs. Add as many as you like.</p></div>
-    <div class="feat"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><h3>One link for ChatGPT and Claude</h3><p>Combine all your tools into a single link and use it in the apps you already know.</p></div>
-    <div class="feat"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><h3>Only the right people</h3><p>In private chats it replies to the numbers you approve. Everyone else gets no reply.</p></div>
-    <div class="feat"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg><h3>Safe by default</h3><p>Read-only to start. Changes to your data need a clear yes from the person asking.</p></div>
-    <div class="feat"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><h3>Voice notes and photos</h3><p>Your team can speak or send a picture. The assistant understands both.</p></div>
-  </div></div></section>
+   <div class="head"><h2>Everything your team needs</h2><p class="muted" style="margin:0">Simple to use, careful with your data.</p></div>
+   <div class="cols">
+     <div class="feat"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-6.2A8 8 0 1 1 21 12z"/></svg><h3>Works in your groups</h3><p>Answers when it is tagged or replied to. Stays quiet the rest of the time.</p></div>
+     <div class="feat"><svg viewBox="0 0 24 24"><path d="M9 3v6M15 3v6M6 9h12v4a6 6 0 0 1-12 0zM12 19v2"/></svg><h3>Connects to your tools</h3><p>Use MCP servers or your own APIs. Add as many as you like.</p></div>
+     <div class="feat"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg><h3>One link for ChatGPT and Claude</h3><p>Combine all your tools into a single link and use it in the apps you already know.</p></div>
+     <div class="feat"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><h3>Only the right people</h3><p>In private chats it replies to the numbers you approve. Everyone else gets no reply.</p></div>
+     <div class="feat"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><h3>Safe by default</h3><p>Read-only to start. Changes to your data need a clear yes from the person asking.</p></div>
+     <div class="feat"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><h3>Voice notes and photos</h3><p>Your team can speak or send a picture. The assistant understands both.</p></div>
+   </div></div></section>
 
  <section class="s"><div class="wrap band">
-  <div class="photo"><img data-k="band" alt="Colleagues talking about their work" loading="lazy"></div>
-  <div><h2>Made for teams that live in WhatsApp</h2><p class="muted" style="margin:0">Stop switching between dashboards to find one number. Ask where you already talk.</p>
-   <ul class="ticks"><li>Sales, finance and operations questions in seconds</li><li>New staff get answers without interrupting anyone</li><li>Every question is logged for you to review</li></ul></div>
- </div></section>
+   <div class="photo"><img data-k="band" alt="Colleagues talking about their work" loading="lazy"></div>
+   <div><h2>Made for teams that live in WhatsApp</h2><p class="muted" style="margin:0">Stop switching between dashboards to find one number. Ask where you already talk.</p>
+    <ul class="ticks"><li>Sales, finance and operations questions in seconds</li><li>New staff get answers without interrupting anyone</li><li>Every question is logged for you to review</li></ul></div>
+  </div></section>
 
  <section class="s" id="pricing"><div class="wrap">
-  <div class="head"><h2>Choose how you run it</h2><p class="muted" style="margin:0">Host it yourself for free, or let us run it for you.</p></div>
-  <div class="plans">
-    <div class="plan"><h3>Open source</h3><p class="muted" style="margin:0">For developers who host it themselves.</p>
-      <div class="price">Free</div>
-      <ul><li>Full code on GitHub</li><li>Run it on your own server</li><li>Group assistant and multi-MCP</li><li>Single MCP link</li><li>You handle setup and updates</li></ul>
-      <a class="btn w" id="gh" href="#" target="_blank" rel="noopener">Get the code on GitHub</a></div>
-    <div class="plan hot"><span class="tg">Most chosen</span><h3>Hosted by us</h3><p class="muted" style="margin:0">We set it up and keep it running.</p>
-      <div class="price">₹1,199 <small>per month</small></div><span class="muted" style="font-size:13px">+ ₹5,499 one-time setup fee</span>
-      <ul><li>Setup and WhatsApp linking done for you</li><li>Hosted, with nothing to manage</li><li>Your own single MCP link</li><li>Private chats with an allowed list</li><li>Voice notes and photos</li><li>Updates included</li></ul>
-      <a class="btn p w" href="#register?plan=paid">Start with the hosted plan</a></div>
-    <div class="plan"><h3>Custom</h3><p class="muted" style="margin:0">For larger teams or special needs.</p>
-      <div class="price" style="font-size:30px">Let’s talk</div><span class="muted">Priced to fit your project</span>
-      <ul><li>Your own systems connected</li><li>Private deployment on your cloud</li><li>Custom tools and workflows</li><li>Training for your team</li></ul>
-      <a class="btn w" href="#contact?topic=custom">Contact the admin</a></div>
-  </div></div></section>
+   <div class="head"><h2>Choose how you run it</h2><p class="muted" style="margin:0">Host it yourself for free, or let us run it for you.</p></div>
+   <div class="plans">
+     <div class="plan"><h3>Open source</h3><p class="muted" style="margin:0">For developers who host it themselves.</p>
+       <div class="price">Free</div>
+       <ul><li>Full code on GitHub</li><li>Run it on your own server</li><li>Group assistant and multi-MCP</li><li>Single MCP link</li><li>You handle setup and updates</li></ul>
+       <a class="btn w" id="gh" href="#" target="_blank" rel="noopener">Get the code on GitHub</a></div>
+     <div class="plan hot"><span class="tg">Most chosen</span><h3>Hosted by us</h3><p class="muted" style="margin:0">We set it up and keep it running.</p>
+       <div class="price">₹1,199 <small>per month</small></div><span class="muted" style="font-size:13px">+ ₹5,499 one-time setup fee</span>
+       <ul><li>Setup and WhatsApp linking done for you</li><li>Hosted, with nothing to manage</li><li>Your own single MCP link</li><li>Private chats with an allowed list</li><li>Voice notes and photos</li><li>Updates included</li></ul>
+       <a class="btn p w" href="#register?plan=paid">Start with the hosted plan</a></div>
+     <div class="plan"><h3>Custom</h3><p class="muted" style="margin:0">For larger teams or special needs.</p>
+       <div class="price" style="font-size:30px">Let’s talk</div><span class="muted">Priced to fit your project</span>
+       <ul><li>Your own systems connected</li><li>Private deployment on your cloud</li><li>Custom tools and workflows</li><li>Training for your team</li></ul>
+       <a class="btn w" href="#contact?topic=custom">Contact the admin</a></div>
+   </div></div></section>
 
  <section class="s"><div class="wrap faq"><h2>Common questions</h2>
-  <details><summary>Will it reply to anyone who messages my number?</summary><p>No. In groups it answers only when tagged or replied to. In private chats it answers only the numbers you add. Everyone else gets no reply.</p></details>
-  <details><summary>Can it change my data?</summary><p>Not unless you allow it. Tools that change data are off by default, and the assistant asks the person to confirm before it runs one.</p></details>
-  <details><summary>What do I need to self-host?</summary><p>A server that runs Python, a database, a WaGate account for WhatsApp, and an NVIDIA API key for the model.</p></details>
- </div></section>
+   <details><summary>Will it reply to anyone who messages my number?</summary><p>No. In groups it answers only when tagged or replied to. In private chats it answers only the numbers you add. Everyone else gets no reply.</p></details>
+   <details><summary>Can it change my data?</summary><p>Not unless you allow it. Tools that change data are off by default, and the assistant asks the person to confirm before it runs one.</p></details>
+   <details><summary>What do I need to self-host?</summary><p>A server that runs Python, a database, a WaGate account for WhatsApp, and an NVIDIA API key for the model.</p></details>
+  </div></section>
 
  <section class="s" style="padding-top:0"><div class="wrap"><div class="cta"><h2 style="color:#fff">Ready to try it with your team?</h2><p>Create an account and connect your first tool today.</p><a class="btn big" href="#register">Get started</a></div></div></section>
 </div>
@@ -184,7 +182,7 @@ input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--
     <div class="err" id="lErr" role="alert"></div><button class="btn p w big" id="lGo">Login</button>
     <p class="muted" style="text-align:center">New here? <a href="#register">Create an account</a></p></form></div></div>
 
-<div class="view" id="v-register"><div class="auth">
+ <div class="view" id="v-register"><div class="auth">
   <div class="aside" data-bg="side"><h2>Start in a few minutes</h2><p>Create your account, link WhatsApp, and connect your first tool.</p></div>
   <form class="form" id="regForm" novalidate><h2>Create your account</h2><span class="pickd" id="pick" hidden>Hosted plan: ₹1,199 a month + ₹5,499 one-time setup</span>
     <label for="rCompany">Company name</label><input id="rCompany" autocomplete="organization" required>
@@ -194,15 +192,15 @@ input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--
     <div class="err" id="rErr" role="alert"></div><button class="btn p w big" id="rGo">Create account</button>
     <p class="muted" style="text-align:center">Already registered? <a href="#login">Login</a></p></form></div></div>
 
-<div class="view" id="v-contact"><div class="wrap s"><div class="band" style="align-items:start">
-  <div><h1 style="font-size:clamp(32px,4.4vw,48px)">Contact us</h1><p class="lead" style="margin-bottom:26px">Questions, a custom setup, or help getting started? Send a message and we will reply within one working day.</p>
-    <div class="cinfo" id="cinfo"></div></div>
-  <form class="form" id="contactForm" novalidate style="padding:0;max-width:none"><div class="two" style="margin-top:-16px"><div><label for="cName">Your name</label><input id="cName" autocomplete="name"></div><div><label for="cCompany">Company</label><input id="cCompany" autocomplete="organization"></div></div>
-    <div class="two"><div><label for="cPhone">Phone number</label><input id="cPhone" type="tel" autocomplete="tel"></div><div><label for="cEmail">Email</label><input id="cEmail" type="email" autocomplete="email"></div></div>
-    <label for="cTopic">What do you need?</label><select id="cTopic"><option value="general">A general question</option><option value="paid">Help with the hosted plan</option><option value="custom">A custom setup</option></select>
-    <label for="cMsg">Message</label><textarea id="cMsg"></textarea>
-    <div class="err" id="cErr" role="alert"></div><button class="btn p w big" id="cGo">Send message</button></form>
-</div></div></div>
+ <div class="view" id="v-contact"><div class="wrap s"><div class="band" style="align-items:start">
+   <div><h1 style="font-size:clamp(32px,4.4vw,48px)">Contact us</h1><p class="lead" style="margin-bottom:26px">Questions, a custom setup, or help getting started? Send a message and we will reply within one working day.</p>
+     <div class="cinfo" id="cinfo"></div></div>
+   <form class="form" id="contactForm" novalidate style="padding:0;max-width:none"><div class="two" style="margin-top:-16px"><div><label for="cName">Your name</label><input id="cName" autocomplete="name"></div><div><label for="cCompany">Company</label><input id="cCompany" autocomplete="organization"></div></div>
+     <div class="two"><div><label for="cPhone">Phone number</label><input id="cPhone" type="tel" autocomplete="tel"></div><div><label for="cEmail">Email</label><input id="cEmail" type="email" autocomplete="email"></div></div>
+     <label for="cTopic">What do you need?</label><select id="cTopic"><option value="general">A general question</option><option value="paid">Help with the hosted plan</option><option value="custom">A custom setup</option></select>
+     <label for="cMsg">Message</label><textarea id="cMsg"></textarea>
+     <div class="err" id="cErr" role="alert"></div><button class="btn p w big" id="cGo">Send message</button></form>
+  </div></div></div>
 
 <footer><div class="wrap"><span>© 2026 DAM WhatsApp Agent</span><span>Built by Dhamotharan N · dhamotharan.in</span></div></footer>
 
@@ -246,7 +244,6 @@ async function post(url,body){
   try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     return await r.json().catch(()=>({ok:false,error:'The server sent an unexpected reply.'}))}
   catch(e){return{ok:false,error:'Cannot reach the server. Open this page from your deployed site.'}}
-}
 async function run(btn,box,url,body,done){
   box.textContent='';box.className='err';btn.disabled=true;const old=btn.textContent;btn.textContent='Please wait...';
   const d=await post(url,body);btn.disabled=false;btn.textContent=old;
