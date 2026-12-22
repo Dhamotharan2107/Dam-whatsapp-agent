@@ -3014,7 +3014,7 @@ def _handle_mcp_gateway(method: str, username: str, body: bytes, headers: Option
             result: Any = {
                 "protocolVersion": params.get("protocolVersion") or "2025-03-26",
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "groupagent-gateway", "version": "1.0"},
+                "serverInfo": {"name": "yest — DAM WhatsApp Agent MCP", "version": "1.0.0"},
                 "instructions": "Use the tools enabled in this GroupAgent MCP link.",
             }
         elif rpc_method == "ping":
