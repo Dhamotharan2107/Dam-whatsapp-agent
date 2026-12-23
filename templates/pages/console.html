@@ -72,6 +72,10 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 .crow.user .bubble{background:var(--g);color:#fff;border-color:var(--g);border-bottom-right-radius:6px}
 .crow.assistant .bubble{border-bottom-left-radius:6px}
 .bubble .call{margin-top:8px}
+.bubble strong{font-weight:700}
+.bubble .trace{margin-top:8px;font-size:12px;color:var(--mute)}
+.bubble .trace summary{cursor:pointer;font-weight:600}
+.bubble .trace .call{margin-top:4px}
 .typing-dots{padding:4px 0}.typing-dots span{display:inline-block;width:6px;height:6px;margin:0 2px;border-radius:50%;background:var(--g);animation:chatDot 1s infinite}
 .typing-dots span:nth-child(2){animation-delay:.15s}.typing-dots span:nth-child(3){animation-delay:.3s}
 @keyframes chatDot{50%{opacity:.25}}
@@ -320,6 +324,19 @@ async function syncLocalKb(){
   }catch(e){}finally{KB_RESTORING=false}
 }
 const $=s=>document.querySelector(s),esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=t=>{
+  let s=String(t??'').replace(/\r\n?/g,'\n').replace(/^Based on the (?:retrieved )?(?:company )?knowledge[,:]?\s*/i,'');
+  s=esc(s);
+  s=s.split('\n').map(line=>{
+    let prefix='',m=line.match(/^\s*[-*]\s+(.*)$/);
+    if(m){prefix='• ';line=m[1]}
+    line=line.replace(/^#{1,4}\s*(.+)$/,'<strong>$1</strong>')
+      .replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>')
+      .replace(/(^|[^*])\*([^*\n]+)\*(?!\*)/g,'$1<strong>$2</strong>');
+    return prefix+line;
+  }).join('\n');
+  return s;
+};
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),2200)};
 const expire=()=>{try{localStorage.removeItem('wa-auth-v2')}catch(e){};location.replace('/login')};
 async function api(p,b){const r=await fetch(API+p,{method:b?'POST':'GET',headers:{'Content-Type':'application/json',...authHeaders()},body:b?JSON.stringify(b):undefined});
@@ -368,13 +385,10 @@ function render(){
 function renderChat(){
   const box=$('#chatLog');if(!box)return;
   const callsFor=it=>{
-    const bits=[];
-    (it.steps||[]).forEach(s=>bits.push(`<div class="call">${esc(s.tool)}(${esc(JSON.stringify(s.args||{}))}) ${s.ok?'done':'failed'} in ${esc(s.ms)} ms</div>`));
-    const R=it.retrieved||{};
-    if((R.tools&&R.tools.length)||(R.chunks&&R.chunks.length)){
-      bits.push(`<div class="call">Retrieved tools: ${esc((R.tools||[]).join(', '))||'none'}&nbsp;|&nbsp;Chunks: ${esc((R.chunks||[]).map(x=>x.title).join(', '))||'none'}</div>`);
-    }
-    return bits.join('');
+    const steps=it.steps||[];
+    if(!steps.length)return '';
+    const rows=steps.map(s=>`<div class="call">${esc(s.tool)}(${esc(JSON.stringify(s.args||{}))}) ${s.ok?'done':'failed'} in ${esc(s.ms)} ms</div>`).join('');
+    return `<details class="trace"><summary>${steps.length} tool call${steps.length===1?'':'s'}</summary>${rows}</details>`;
   };
   if(!CHAT.length&&!ASKING){
     box.innerHTML='<div class="chat-empty"><b>How can I help?</b>Ask about your WhatsApp assistant, tools or company knowledge. Your conversation is saved for next time.</div>';
@@ -382,7 +396,7 @@ function renderChat(){
   }
   box.innerHTML=CHAT.map(it=>it.role==='user'
     ?`<div class="crow user"><div class="avatar">You</div><div class="bubble">${esc(it.text)}</div></div>`
-    :`<div class="crow assistant"><div class="avatar">D</div><div class="bubble">${esc(it.text)}${callsFor(it)}</div></div>`
+    :`<div class="crow assistant"><div class="avatar">D</div><div class="bubble">${fmt(it.text)}${callsFor(it)}</div></div>`
   ).join('')+(ASKING?'<div class="crow assistant"><div class="avatar">D</div><div class="bubble"><span class="typing-dots"><span></span><span></span><span></span></span></div></div>':'');
   box.scrollTop=box.scrollHeight;
 }
@@ -505,7 +519,7 @@ $('#kbSearch').onclick=async()=>{
     if(a&&a.answer){
       answered=true;
       const chunks=(a.retrieved&&a.retrieved.chunks)||[];
-      out.innerHTML='<div class="ans">'+esc(a.answer)+'</div>'+(chunks.length?'<div class="src">'+chunks.map(c=>'<span>'+esc(c.title)+'</span>').join('')+'</div>':'');
+      out.innerHTML='<div class="ans">'+fmt(a.answer)+'</div>'+(chunks.length?'<div class="src">'+chunks.map(c=>'<span>'+esc(c.title)+'</span>').join('')+'</div>':'');
     }
   }catch(e){}
   if(answered)return;

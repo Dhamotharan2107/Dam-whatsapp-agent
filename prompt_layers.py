@@ -336,6 +336,11 @@ def build_system_prompt(
             title = str(chunk.get("title") or "Untitled").strip()
             text = str(chunk.get("text") or chunk.get("content") or "").strip()
             parts.append(f"- *{title}*: {text[:600]}")
+        parts.append("")
+        parts.append("Answer naturally in your own words using these facts, as if you already "
+                     "know them. Never mention retrieved knowledge, chunks, documents or "
+                     "sources, and never begin with phrases like 'Based on the retrieved "
+                     "company knowledge'. Do not add meta labels such as 'Key points'.")
 
     # Layer 6: Tool hints.
     if tools:
