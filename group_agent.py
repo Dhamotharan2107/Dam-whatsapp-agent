@@ -48,6 +48,45 @@ TOOL_CALL_TIMEOUT = 20.0
 TOOL_MEMORY_TTL = 1800.0  # 30 minutes
 LATE_NOTICE_THRESHOLD = 8.0  # seconds before sending "Checking this for you..."
 
+_GENERIC_ASSISTANT_RE = re.compile(
+    r"your\s+whatsapp\s+assistant|ready\s+to\s+help\s+with\s+whatever\s+you\s+need|"
+    r"I(?:'m|\s+am)\s+your\s+(?:ai\s+|whatsapp\s+)?assistant\s+here",
+    re.IGNORECASE,
+)
+
+
+def _is_generic_assistant_line(text: str) -> bool:
+    return bool(_GENERIC_ASSISTANT_RE.search(str(text or "")))
+
+
+def _strip_generic_persona_boilerplate(tenant: Dict[str, Any], text: str) -> str:
+    """Remove generic assistant intros when a saved Agent persona is active."""
+    persona = str(((tenant or {}).get("model") or {}).get("prompt") or "").strip()
+    answer = str(text or "").strip()
+    if not persona or not answer or not _is_generic_assistant_line(answer):
+        return answer
+    parts = re.split(r"(?<=[.!?])\s+|\n+", answer)
+    kept = [part.strip() for part in parts if part.strip() and not _is_generic_assistant_line(part)]
+    return " ".join(kept).strip()
+
+
+def _clean_poisoned_chat_history(tenant: Dict[str, Any]) -> bool:
+    """Drop old assistant messages that only repeat generic assistant boilerplate."""
+    persona = str(((tenant or {}).get("model") or {}).get("prompt") or "").strip()
+    history = tenant.get("chatHistory")
+    if not persona or not isinstance(history, list):
+        return False
+    cleaned = [
+        item for item in history
+        if not (isinstance(item, dict) and item.get("role") == "assistant"
+                and _is_generic_assistant_line(item.get("text") or ""))
+    ]
+    if len(cleaned) == len(history):
+        return False
+    tenant["chatHistory"] = cleaned
+    return True
+
+
 _CALCULATE_TOOL = {
     "name": "calculate",
     "description": "Safe arithmetic: numbers, + - * / %, parentheses, round, min, max, sum.",
@@ -203,10 +242,10 @@ def _tenant_key(uid: str) -> str:
 
 def get_tenant(uid: str) -> Dict[str, Any]:
     uid = str(uid)
-    state = _TENANT_MEMORY.get(uid)
-    if state is None:
-        loaded = core._db_load_state(_tenant_key(uid))
-        state = loaded if isinstance(loaded, dict) else None
+    # Always prefer the shared database when available so a settings save on
+    # one serverless instance is visible to /ask on another warm instance.
+    loaded = core._db_load_state(_tenant_key(uid))
+    state = loaded if isinstance(loaded, dict) else _TENANT_MEMORY.get(uid)
     if not isinstance(state, dict):
         state = default_tenant(uid)
     # Fill in keys added in newer versions without dropping stored data.
@@ -2029,10 +2068,19 @@ def run_agent(
                                                      knowledge_chunks=knowledge_chunks,
                                                      question=str(question), now=now)}
     ]
+    chat_turns: List[Dict[str, Any]] = []
     context_lines = []
     for item in context_messages or []:
-        who = item.get("senderName") or item.get("senderId") or "Member"
-        context_lines.append(f"{who}: {item.get('text') or ''}")
+        role = item.get("role")
+        item_text = str(item.get("text") or "").strip()
+        if role in ("user", "assistant") and item_text:
+            if role == "assistant" and _is_generic_assistant_line(item_text):
+                continue
+            chat_turns.append({"role": role, "content": item_text})
+        else:
+            who = item.get("senderName") or item.get("senderId") or "Member"
+            context_lines.append(f"{who}: {item.get('text') or ''}")
+    messages.extend(chat_turns)
     user_text = str(question)
     if context_lines:
         user_text = "Recent group messages (oldest first):\n" + "\n".join(context_lines) + f"\n\nQuestion from {sender_name or 'member'}: {question}"
@@ -2066,9 +2114,26 @@ def run_agent(
         message = call_nvidia(api_key, model, messages, openai_tools or None)
         tool_calls = _normalise_tool_calls(message)
         if not tool_calls:
-            answer = str(message.get("content") or "").strip()
+            raw_answer = str(message.get("content") or "").strip()
+            answer = _strip_generic_persona_boilerplate(tenant, raw_answer)
             if not answer:
-                answer = "I could not find an answer for that."
+                if raw_answer:
+                    # The persona is active but the model only returned a banned
+                    # generic introduction. Ask once more with an explicit nudge.
+                    retry_messages = list(messages) + [
+                        {"role": "assistant", "content": raw_answer},
+                        {"role": "system", "content": (
+                            "That reply was a forbidden generic assistant introduction. "
+                            "Answer the user's latest question again, in first person, "
+                            "exactly as the saved Agent persona's rules and examples say."
+                        )},
+                    ]
+                    retry = call_nvidia(api_key, model, retry_messages, openai_tools or None)
+                    answer = _strip_generic_persona_boilerplate(
+                        tenant, str(retry.get("content") or "").strip()
+                    )
+                if not answer:
+                    answer = "Sorry, could you ask that once more?"
             return {"answer": answer, "steps": steps, "retrieved": retrieved}
 
         assistant_msg: Dict[str, Any] = {"role": "assistant", "content": message.get("content") or None, "tool_calls": []}
@@ -2651,6 +2716,8 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
     tenant = get_tenant(uid)
 
     if route_name == "state" and method == "GET":
+        if _clean_poisoned_chat_history(tenant):
+            save_tenant(uid, tenant)
         return _json_response(200, _state_payload(uid, user, tenant, headers))
     if method != "POST":
         return _json_response(405, {"ok": False, "error": "method not allowed"})
@@ -2961,7 +3028,13 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         if "model" in payload:
             cfg["model"] = str(payload.get("model") or DEFAULT_MODEL).strip() or DEFAULT_MODEL
         if "prompt" in payload:
-            cfg["prompt"] = str(payload.get("prompt") or "")[:8000]
+            old_prompt = str(cfg.get("prompt") or "")
+            new_prompt = str(payload.get("prompt") or "")[:8000]
+            cfg["prompt"] = new_prompt
+            if new_prompt != old_prompt:
+                # A new persona should start with a clean conversation so old
+                # assistant replies cannot bias the model's voice.
+                tenant["chatHistory"] = []
         if "confirm" in payload:
             confirm = str(payload.get("confirm") or "ask").strip().lower()
             cfg["confirm"] = confirm if confirm in ("ask", "off") else "ask"
@@ -3138,14 +3211,17 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         history = tenant.setdefault("chatHistory", [])
         if not isinstance(history, list):
             history = tenant["chatHistory"] = []
-        prior_context = [
-            {
-                "senderName": "Owner" if item.get("role") == "user" else "Assistant",
-                "text": str(item.get("text") or ""),
-            }
-            for item in history[-12:]
-            if isinstance(item, dict) and str(item.get("text") or "").strip()
-        ]
+        prior_context = []
+        for item in history[-12:]:
+            if not isinstance(item, dict):
+                continue
+            prior_text = str(item.get("text") or "").strip()
+            if not prior_text:
+                continue
+            prior_role = "assistant" if item.get("role") == "assistant" else "user"
+            if prior_role == "assistant" and _is_generic_assistant_line(prior_text):
+                continue
+            prior_context.append({"role": prior_role, "text": prior_text})
         user_entry = {"role": "user", "text": text, "at": time.time()}
         history.append(user_entry)
         try:

@@ -277,6 +277,47 @@ class TenantIsolationTests(TenantBase):
         status, _, _ = self.call("GET", "/api/tenant/state")
         self.assertEqual(status, 401)
 
+    def test_get_tenant_reloads_shared_database_over_stale_memory(self):
+        stored = group_agent.default_tenant("uidA")
+        stored["model"]["prompt"] = "Saved persona from another instance"
+        group_agent._TENANT_MEMORY["uidA"] = group_agent.default_tenant("uidA")
+        with mock.patch.object(core, "_db_load_state", return_value=stored):
+            tenant = group_agent.get_tenant("uidA")
+        self.assertEqual(tenant["model"]["prompt"], "Saved persona from another instance")
+
+    def test_saving_new_agent_prompt_clears_old_chat_history(self):
+        self.configure_ready_tenant()
+        tenant = group_agent.get_tenant("uidA")
+        tenant["chatHistory"] = [
+            {"role": "user", "text": "who are you"},
+            {"role": "assistant", "text": "Hi, I'm your WhatsApp assistant here."},
+        ]
+        group_agent.save_tenant("uidA", tenant)
+        status, _, _ = self.call("POST", "/api/tenant/model", {
+            "model": group_agent.DEFAULT_MODEL,
+            "prompt": "You are Dhamotharan N (Dhamo). Reply in 1-3 short first-person lines.",
+            "confirm": "ask", "perPerson": 20, "perGroup": 60,
+        }, headers=self.headers_a)
+        self.assertEqual(status, 200)
+        self.assertEqual(group_agent.get_tenant("uidA")["chatHistory"], [])
+
+    def test_state_drops_poisoned_generic_assistant_history_when_persona_set(self):
+        self.configure_ready_tenant()
+        tenant = group_agent.get_tenant("uidA")
+        tenant["model"]["prompt"] = "You are Dhamotharan N (Dhamo)."
+        tenant["chatHistory"] = [
+            {"role": "user", "text": "hi"},
+            {"role": "assistant", "text": "Hi, I'm your WhatsApp assistant here, and I'm ready to help with whatever you need."},
+            {"role": "user", "text": "notice period?"},
+            {"role": "assistant", "text": "30 days, not negotiable."},
+        ]
+        group_agent.save_tenant("uidA", tenant)
+        status, _, state = self.call("GET", "/api/tenant/state", headers=self.headers_a)
+        self.assertEqual(status, 200)
+        texts = [item["text"] for item in state["chatHistory"]]
+        self.assertNotIn("Hi, I'm your WhatsApp assistant here, and I'm ready to help with whatever you need.", texts)
+        self.assertIn("30 days, not negotiable.", texts)
+
     def test_whatsapp_token_encrypted_and_checked(self):
         with mock.patch.object(core, "_wagate_test", return_value={
             "ok": True, "deviceId": "dev9", "devices": [{"id": "dev9", "phone": "919000000001"}],
@@ -387,6 +428,48 @@ class AgentLoopTests(TenantBase):
         tenant = group_agent.get_tenant("uidA")
         self.assertEqual(tenant["stats"]["questions"], 1)
         self.assertEqual(tenant["stats"]["toolCalls"], 1)
+
+    def test_ask_uses_persona_and_strips_generic_assistant_intro(self):
+        tenant = self.configure_ready_tenant()
+        tenant["model"]["prompt"] = (
+            "You are Dhamotharan N (Dhamo), a Software Engineer from Chennai. "
+            "Reply in 1-3 short first-person lines and never call yourself an assistant."
+        )
+        tenant["chatHistory"] = [
+            {"role": "user", "text": "who are you"},
+            {"role": "assistant", "text": "Hi, I'm your WhatsApp assistant here, and I'm ready to help with whatever you need."},
+        ]
+        group_agent.save_tenant("uidA", tenant)
+        reply = ("Hi, I'm Dhamotharan N (Dhamo), a Software Engineer from Chennai. "
+                 "I'm your WhatsApp assistant here, and I'm ready to help with whatever you need.")
+        with mock.patch.object(core.requests, "post", return_value=nvidia_message(content=reply)) as post:
+            status, _, data = self.call("POST", "/api/tenant/ask", {"text": "enaku oru website pannanum"},
+                                        headers=self.headers_a)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["answer"], "Hi, I'm Dhamotharan N (Dhamo), a Software Engineer from Chennai.")
+        payload_msgs = post.call_args.kwargs["json"]["messages"]
+        self.assertEqual(payload_msgs[0]["role"], "system")
+        self.assertIn("You are Dhamotharan N (Dhamo)", payload_msgs[0]["content"])
+        # Poisoned old assistant history must not be replayed to the model.
+        assistant_msgs = [m["content"] for m in payload_msgs if m["role"] == "assistant"]
+        self.assertEqual(assistant_msgs, [])
+        self.assertEqual(payload_msgs[-1]["role"], "user")
+        self.assertEqual(payload_msgs[-1]["content"], "enaku oru website pannanum")
+
+    def test_ask_retries_when_model_only_returns_banned_generic_line(self):
+        tenant = self.configure_ready_tenant()
+        tenant["model"]["prompt"] = "You are Dhamotharan N (Dhamo), a Software Engineer from Chennai."
+        group_agent.save_tenant("uidA", tenant)
+        responses = [
+            nvidia_message(content="Hi, I'm your WhatsApp assistant here, and I'm ready to help with whatever you need."),
+            nvidia_message(content="Hi, I'm Dhamotharan. What would you like to build?"),
+        ]
+        with mock.patch.object(core.requests, "post", side_effect=responses) as post:
+            status, _, data = self.call("POST", "/api/tenant/ask", {"text": "who are you"},
+                                        headers=self.headers_a)
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data["answer"], "Hi, I'm Dhamotharan. What would you like to build?")
+        self.assertEqual(post.call_count, 2)
 
     def test_loop_limits_rounds_and_truncates_tool_output(self):
         self.configure_ready_tenant()
