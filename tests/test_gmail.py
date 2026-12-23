@@ -77,7 +77,7 @@ class MockGmailServer:
                 outer.last_auth = self.headers.get("Authorization")
                 if path.startswith("/token"):
                     return self._send(200, {"access_token": "refreshed_access", "expires_in": 3600,
-                                            "scope": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send openid email profile",
+                                            "scope": "https://www.googleapis.com/auth/gmail.messages.readonly https://www.googleapis.com/auth/gmail.send openid email profile",
                                             "token_type": "Bearer"})
                 if path.startswith("/users/me/messages/"):
                     return self._send(200, _payload())
@@ -98,7 +98,7 @@ class MockGmailServer:
                 path = outer.last_path
                 if path.startswith("/token"):
                     return self._send(200, {"access_token": "refreshed_access", "expires_in": 3600,
-                                            "scope": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send openid email profile",
+                                            "scope": "https://www.googleapis.com/auth/gmail.messages.readonly https://www.googleapis.com/auth/gmail.send openid email profile",
                                             "token_type": "Bearer"})
                 if path.startswith("/users/me/messages/send"):
                     return self._send(200, {"id": "sent1", "threadId": "t1", "labelIds": ["SENT"]})
@@ -134,7 +134,7 @@ class GmailToolTests(unittest.TestCase):
             "accessToken": security.encrypt_secret("access123"),
             "refreshToken": security.encrypt_secret("refresh123"),
             "expiresAt": time.time() + 3600,
-            "scope": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send openid email profile",
+            "scope": "https://www.googleapis.com/auth/gmail.messages.readonly https://www.googleapis.com/auth/gmail.send openid email profile",
             "connectedAt": time.time(),
             "isDefault": True,
         })
@@ -186,7 +186,7 @@ class GmailToolTests(unittest.TestCase):
             "accessToken": security.encrypt_secret("old_access"),
             "refreshToken": security.encrypt_secret("refresh123"),
             "expiresAt": time.time() - 10,
-            "scope": "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send openid email profile",
+            "scope": "https://www.googleapis.com/auth/gmail.messages.readonly https://www.googleapis.com/auth/gmail.send openid email profile",
             "connectedAt": time.time(),
             "isDefault": True,
         })
@@ -201,7 +201,7 @@ class GmailToolTests(unittest.TestCase):
             "accessToken": security.encrypt_secret("second_access"),
             "refreshToken": security.encrypt_secret("second_refresh"),
             "expiresAt": time.time() + 3600,
-            "scope": "https://www.googleapis.com/auth/gmail.readonly openid email profile",
+            "scope": "https://www.googleapis.com/auth/gmail.messages.readonly openid email profile",
             "connectedAt": time.time(),
             "isDefault": False,
         })
@@ -227,7 +227,7 @@ class GmailToolTests(unittest.TestCase):
             "accessToken": security.encrypt_secret("access123"),
             "refreshToken": security.encrypt_secret("refresh123"),
             "expiresAt": time.time() + 3600,
-            "scope": "https://www.googleapis.com/auth/gmail.readonly openid email profile",
+            "scope": "https://www.googleapis.com/auth/gmail.messages.readonly openid email profile",
             "connectedAt": time.time(),
             "isDefault": True,
         })

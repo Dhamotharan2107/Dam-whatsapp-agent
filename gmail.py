@@ -9,7 +9,7 @@ Required Google Cloud configuration:
   * OAuth client type: Web application
   * Authorized redirect URI:
       <PUBLIC_BASE_URL>/api/tenant/google/gmail/callback
-  * Scopes: gmail.readonly, gmail.send, openid, email, profile
+  * Scopes: gmail.messages.readonly, gmail.drafts.readonly, gmail.send, openid, email, profile
 """
 
 from __future__ import annotations
@@ -43,7 +43,8 @@ GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo"
 GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1"
 
 SCOPES = (
-    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/gmail.messages.readonly",
+    "https://www.googleapis.com/auth/gmail.drafts.readonly",
     "https://www.googleapis.com/auth/gmail.send",
     "openid",
     "email",
@@ -611,7 +612,7 @@ def search_emails(tenant: Dict[str, Any], query: str = "", max_results: int = 25
                  include_spam_trash: bool = False, account: Optional[str] = None) -> Dict[str, Any]:
     record = _select(tenant, account)
     uid = str(record.get("tenantUid") or "")
-    _require_scope(record, "https://www.googleapis.com/auth/gmail.readonly")
+    _require_scope(record, "https://www.googleapis.com/auth/gmail.messages.readonly")
     try:
         max_results = max(1, min(MAX_RESULTS, int(max_results)))
     except (TypeError, ValueError):
@@ -643,7 +644,7 @@ def search_emails(tenant: Dict[str, Any], query: str = "", max_results: int = 25
 def get_email(tenant: Dict[str, Any], message_id: str, fmt: str = "full",
               account: Optional[str] = None) -> Dict[str, Any]:
     record = _select(tenant, account)
-    _require_scope(record, "https://www.googleapis.com/auth/gmail.readonly")
+    _require_scope(record, "https://www.googleapis.com/auth/gmail.messages.readonly")
     fmt = str(fmt or "full").lower()
     if fmt not in ("full", "metadata", "minimal", "raw"):
         fmt = "full"
@@ -666,7 +667,7 @@ def reply_email(tenant: Dict[str, Any], args: Dict[str, Any]) -> Dict[str, Any]:
 
 def list_labels(tenant: Dict[str, Any], account: Optional[str] = None) -> Dict[str, Any]:
     record = _select(tenant, account)
-    _require_scope(record, "https://www.googleapis.com/auth/gmail.readonly")
+    _require_scope(record, "https://www.googleapis.com/auth/gmail.messages.readonly")
     data, _record = _request("GET", "/users/me/labels", tenant, account)
     labels = [
         {"id": str(x.get("id") or ""), "name": str(x.get("name") or ""), "type": str(x.get("type") or "")}
@@ -678,7 +679,7 @@ def list_labels(tenant: Dict[str, Any], account: Optional[str] = None) -> Dict[s
 def get_email_thread(tenant: Dict[str, Any], thread_id: str, max_messages: int = 25,
                     account: Optional[str] = None) -> Dict[str, Any]:
     record = _select(tenant, account)
-    _require_scope(record, "https://www.googleapis.com/auth/gmail.readonly")
+    _require_scope(record, "https://www.googleapis.com/auth/gmail.messages.readonly")
     try:
         max_messages = max(1, min(MAX_THREAD_MESSAGES, int(max_messages)))
     except (TypeError, ValueError):
