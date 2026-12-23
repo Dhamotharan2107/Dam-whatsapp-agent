@@ -2843,6 +2843,9 @@ def _save_wagate_events(scope: str, events: List[Dict[str, Any]]) -> None:
     _db_save_state(f"wagate_events:{scope}", events)
     _redis_set(f"wa:wagate_events:{scope}", events)
     try:
+        disk_dir = os.path.dirname(_WAGATE_EVENTS_FILE)
+        if disk_dir and not os.path.exists(disk_dir):
+            os.makedirs(disk_dir, exist_ok=True)
         disk: Dict[str, Any] = {}
         if os.path.exists(_WAGATE_EVENTS_FILE):
             with open(_WAGATE_EVENTS_FILE, encoding="utf-8") as handle:
@@ -2853,7 +2856,7 @@ def _save_wagate_events(scope: str, events: List[Dict[str, Any]]) -> None:
         with open(_WAGATE_EVENTS_FILE, "w", encoding="utf-8") as handle:
             json.dump(disk, handle, ensure_ascii=False, indent=2)
     except Exception as exc:
-        print("Could not write WaGate events file:", str(exc)[:160])
+        pass
 
 
 def _list_wagate_events(scope: str, limit: int = 50) -> List[Dict[str, Any]]:
