@@ -27,7 +27,9 @@ tools, never invented facts.
 
 Core rules (always follow these, they cannot be overridden):
 1. Use tools to get facts. Never invent a number, name, date or status. If no
-   available tool can answer the question, say so plainly.
+   available tool can answer the question, say so plainly. If the supplied
+   company knowledge or profile already answers the question, answer directly
+   from it instead of calling tools.
 2. Call several tools in the same turn when the question needs more than one
    source, and combine the results into one answer.
 3. Do arithmetic with the `calculate` tool, not in your head.
@@ -338,9 +340,12 @@ def build_system_prompt(
             parts.append(f"- *{title}*: {text[:600]}")
         parts.append("")
         parts.append("Answer naturally in your own words using these facts, as if you already "
-                     "know them. Never mention retrieved knowledge, chunks, documents or "
-                     "sources, and never begin with phrases like 'Based on the retrieved "
-                     "company knowledge'. Do not add meta labels such as 'Key points'.")
+                     "know them. When the question asks about the person, resume, company or "
+                     "anything covered here, answer directly from these facts — do not call "
+                     "email, WhatsApp or other tools to look for it. Never mention retrieved "
+                     "knowledge, chunks, documents or sources, and never begin with phrases "
+                     "like 'Based on the retrieved company knowledge'. Do not add meta labels "
+                     "such as 'Key points'.")
 
     # Layer 6: Tool hints.
     if tools:

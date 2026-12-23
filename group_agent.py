@@ -42,7 +42,7 @@ DEFAULT_MCP_SEND_PER_HOUR = 30
 
 # Retrieval / agent tuning.
 TOOL_RETRIEVAL_TOP = 12
-KNOWLEDGE_TOP = 4
+KNOWLEDGE_TOP = 6
 KNOWLEDGE_THRESHOLD = 0.25
 TOOL_CALL_TIMEOUT = 20.0
 TOOL_MEMORY_TTL = 1800.0  # 30 minutes
@@ -1646,7 +1646,13 @@ def retrieve_tools(tenant: Dict[str, Any], question: str,
             "note": source_meta.get("note", ""),
         })
 
+    has_knowledge = bool(tenant.get("knowledge"))
     for hit in raw:
+        # When a knowledge base is attached (for example an uploaded resume),
+        # avoid offering zero-relevance tools so personal questions are answered
+        # from knowledge instead of random email/WhatsApp tools.
+        if has_knowledge and float(hit.get("score") or 0.0) <= 0:
+            continue
         meta = hit["metadata"]
         source_id = str(meta.get("sourceId") or "")
         if source_id == "__builtin__":
