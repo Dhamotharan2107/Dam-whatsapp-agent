@@ -17,6 +17,7 @@ any network calls.
 from __future__ import annotations
 
 import datetime as _dt
+import re
 from typing import Any, Dict, List, Optional
 
 # ---------------------------------------------------------------------------
@@ -63,13 +64,131 @@ _WHATSAPP_STYLE = """WhatsApp style:
 - Always state the date range you used (for example "yesterday" or "2026-12-21").
 - Format money using the tenant currency and locale (for example en-IN with
   lakh/crore where appropriate).
-- Reply in the same language the person wrote in."""
+- Always match the exact language of the person's latest message: English
+  message -> English only; Tamil message -> Tamil; Tanglish message ->
+  Tanglish; any other language -> that same language. Never mix in Tamil or
+  Tanglish words when the person wrote in English."""
 
 # ---------------------------------------------------------------------------
 # Helpers.
 # ---------------------------------------------------------------------------
 
+def _re_find_words(text: str) -> List[str]:
+    return re.findall(r"[a-zA-Z]+", text)
+
+
 _WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+
+# Unicode blocks used to recognise the script of the latest user message.
+_SCRIPT_RANGES = (
+    ((0x0B80, 0x0BFF), "Tamil"),
+    ((0x0900, 0x097F), "Hindi"),
+    ((0x0C00, 0x0C7F), "Telugu"),
+    ((0x0C80, 0x0CFF), "Kannada"),
+    ((0x0D00, 0x0D7F), "Malayalam"),
+    ((0x0980, 0x09FF), "Bengali"),
+    ((0x0A80, 0x0AFF), "Gujarati"),
+    ((0x0A00, 0x0A7F), "Punjabi"),
+    ((0x0600, 0x06FF), "Arabic"),
+    ((0x0400, 0x04FF), "Russian"),
+    ((0x3040, 0x30FF), "Japanese"),
+    ((0xAC00, 0xD7AF), "Korean"),
+    ((0x4E00, 0x9FFF), "Chinese"),
+)
+
+# Romanised Tamil markers (Tanglish). Strong markers are unambiguous;
+# weak markers need at least two hits so an English sentence is not misread.
+_TANGLISH_STRONG = {
+    "vanakkam", "sollunga", "sollu", "sollren", "pannanum", "pannalam",
+    "pannalama", "pannalame", "pannunga", "panunga", "panren", "pannu",
+    "enaku", "enakku", "ungaluku", "ungalukku", "iruku", "irukku",
+    "iruka", "venum", "venam", "vendam", "epdi", "eppadi", "mudiyuma",
+    "mudiyum", "theriyuma", "theriyum", "yaaru", "evvalavu", "evlo",
+    "kudunga", "kaatunga", "paarunga", "poganum", "varanum", "vaanga",
+    "vanga", "nenaikuren", "maaten", "kandippa", "ayyo", "podhum",
+    "pothum", "pesalam", "pesuvom", "paakalam", "vaikalam", "vaipom",
+    "mudinjuchu", "mudinjadhu", "irundhu", "irunthu", "edhu", "idhu",
+    "adhu", "entha", "eppo", "nalla", "romba", "konjam", "seri",
+    "seriya", "aama", "aamaa", "illa", "illai", "unga", "ippo", "panna",
+    "pannu", "enna", "sari",
+}
+_TANGLISH_WEAK = {
+    "naan", "nee", "neenga", "aana", "ana", "da", "di", "nu", "la", "ku",
+}
+_ENGLISH_WORDS = {
+    "i", "me", "my", "you", "your", "we", "they", "he", "she", "it",
+    "is", "are", "was", "were", "be", "am", "do", "does", "did", "can",
+    "could", "would", "should", "will", "what", "why", "how", "when",
+    "where", "who", "the", "a", "an", "and", "or", "for", "to", "of",
+    "in", "on", "with", "this", "that", "these", "those", "need",
+    "want", "build", "create", "make", "website", "app", "help",
+    "please", "hi", "hello", "hey", "great", "ok", "okay", "sure",
+    "yes", "no", "thanks", "thank", "talk", "speak", "english",
+    "tamil", "reply", "tell", "give", "show", "about", "have", "has",
+    "not", "but", "from", "at", "by", "so", "if", "then", "there",
+}
+
+
+def _detect_language(question: str) -> str:
+    """Best-effort script/language detection for the latest user message.
+
+    Returns one of: ``script:<Language>``, ``tanglish``, ``english`` or
+    ``other-latin``. The goal is a reliable language lock, not translation.
+    """
+    text = str(question or "").strip()
+    if not text:
+        return ""
+    counts: Dict[str, int] = {}
+    for ch in text:
+        code = ord(ch)
+        for (low, high), name in _SCRIPT_RANGES:
+            if low <= code <= high:
+                counts[name] = counts.get(name, 0) + 1
+                break
+    if counts:
+        lang = max(counts, key=counts.get)
+        return f"script:{lang}"
+
+    tokens = _re_find_words(text.lower())
+    if not tokens:
+        return "other-latin"
+    strong = sum(1 for token in tokens if token in _TANGLISH_STRONG)
+    weak = sum(1 for token in tokens if token in _TANGLISH_WEAK)
+    if strong >= 1 or weak >= 2:
+        return "tanglish"
+    if any(token in _ENGLISH_WORDS for token in tokens):
+        return "english"
+    return "other-latin"
+
+
+def language_lock_instruction(question: Optional[str]) -> str:
+    """A final, explicit language directive for the latest user message."""
+    kind = _detect_language(str(question or ""))
+    if not kind:
+        return ""
+    if kind.startswith("script:"):
+        lang = kind.split(":", 1)[1]
+        rule = f"The latest user message is written in {lang}. Reply ONLY in {lang}."
+        avoid = f"Do not switch to English or any other language."
+    elif kind == "tanglish":
+        rule = ("The latest user message is written in Tanglish (Tamil in English letters). "
+                "Reply ONLY in natural Tanglish, matching that same style.")
+        avoid = "Do not switch to pure English or Tamil script."
+    elif kind == "english":
+        rule = ("The latest user message is written in English. "
+                "Reply ONLY in clear English.")
+        avoid = ("Do not add Tamil or Tanglish words or mix languages; "
+                 "the persona's Tanglish examples apply only when the user writes Tanglish.")
+    else:
+        rule = ("The latest user message is written in another language using Latin script. "
+                "Reply ONLY in that same language and script.")
+        avoid = "Do not switch to English or Tamil."
+    return (
+        f"LANGUAGE LOCK (follow for this reply): {rule} {avoid} "
+        "The reply language is decided ONLY by the latest user message, never by "
+        "earlier assistant messages, the persona text or its pasted examples. "
+        "If the latest message mixes languages, mirror that mix."
+    )
 
 
 def _parse_date(value: Any) -> Optional[_dt.date]:
@@ -410,6 +529,11 @@ def build_system_prompt(
             "reply length and formatting, and never add generic assistant lines like "
             "'I'm your WhatsApp assistant' or 'ready to help with whatever you need'."
         )
+
+    lock = language_lock_instruction(question)
+    if lock:
+        parts.append("")
+        parts.append(lock)
 
     return "\n".join(parts)
 
