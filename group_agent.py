@@ -207,7 +207,7 @@ def default_tenant(uid: str) -> Dict[str, Any]:
             "connected": False,
         },
         "groups": [],
-        "privateChat": {"enabled": False, "limitGroups": False, "numbers": []},
+        "privateChat": {"enabled": True, "limitGroups": False, "numbers": []},
         "tools": [],
         "model": {
             "apiKey": "",
@@ -2725,7 +2725,7 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
 
     if route_name == "allowed":
         cfg = tenant.setdefault("privateChat", {"enabled": False, "limitGroups": False, "numbers": []})
-        cfg.setdefault("enabled", False)
+        cfg.setdefault("enabled", True)
         cfg.setdefault("limitGroups", False)
         numbers = cfg.setdefault("numbers", [])
         action = str(payload.get("action") or "").strip().lower()
@@ -2775,7 +2775,7 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         if "enabled" in payload:
             cfg["enabled"] = bool(payload.get("enabled"))
         else:
-            cfg.setdefault("enabled", False)
+            cfg.setdefault("enabled", True)
         if "limitGroups" in payload:
             cfg["limitGroups"] = bool(payload.get("limitGroups"))
         else:
