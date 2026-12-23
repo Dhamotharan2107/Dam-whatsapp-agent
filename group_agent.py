@@ -3206,6 +3206,17 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         save_tenant(uid, tenant)
         return _json_response(200, {"ok": True, "chatHistory": []})
 
+    if route_name == "tenant/reset":
+        # Reset tenant state to defaults, clearing all stored settings
+        # This reads from DATABASE_URL if available, ensuring the fix works
+        reset_tenant_memory()
+        # Clear database state
+        core._db_save_state(_tenant_key(uid), default_tenant(uid))
+        # Reload tenant with defaults
+        state = default_tenant(uid)
+        save_tenant(uid, state)
+        return _json_response(200, {"ok": True, "reset": True, "message": "Tenant state reset to defaults. Re-enter WaGate credentials in Settings → WhatsApp."})
+
     if route_name == "ask":
         text = str(payload.get("text") or "").strip()
         if not text:
