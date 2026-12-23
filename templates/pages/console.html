@@ -339,6 +339,7 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
     <label for="wSecret" style="margin-top:12px">Webhook secret</label><input id="wSecret" type="password" autocomplete="off">
     <p class="prompt-help">WaGate sends an <b>X-Signature</b> header on every webhook request: HMAC-SHA256 of the raw body using this secret. Paste the secret from WaGate so requests are verified before the assistant trusts them.</p>
     <button class="btn p" id="saveWa" style="margin-top:18px">Save and check connection</button> <span id="waStatus" class="tag n"></span></div>
+<button class="btn s" id="testWaMsg" style="margin-top:6px;background:#e3f2fd;color:#1976d2">Test WhatsApp message</button></div>
   <div class="card"><h2>Groups</h2><p class="sub">The assistant answers only in groups you switch on, when someone tags the number or replies to it.</p><div id="groups"></div><button class="btn s" id="refGroups" style="margin-top:12px">Refresh groups</button></div></div>
   <div class="card"><h2>Private chats</h2>
     <p class="sub">When someone messages your number directly, the assistant replies to everyone while the allowed list is empty. Add numbers below to limit replies to only those people.</p>
@@ -648,6 +649,7 @@ $('#copyHook').onclick=()=>{navigator.clipboard?.writeText(S.whatsapp.webhookUrl
 $('#copyLink').onclick=()=>{navigator.clipboard?.writeText($('#lUrl').value);toast('Link copied')};
 $('#testLink').onclick=async()=>{$('#lTest').textContent='Testing...';try{const r=await api('/link/test',{});$('#lTest').textContent=r.toolCount+' tools found: '+r.tools.slice(0,4).join(', ')+(r.tools.length>4?'...':'')}catch(e){$('#lTest').textContent=demo?'Preview mode: connect the server to test.':e.message}};
 $('#refresh').onclick=()=>load();$('#refGroups').onclick=async()=>{await act('/groups/refresh',{});toast('Groups refreshed')};
+$('#testWaMsg').onclick=async()=>{if(!S.whatsapp.connected){toast('WaGate not connected');return};toast('Sending test message…');try{const r=await api('/ask',{text:'hi'});toast(r.answer||r.error||'ok');}catch(e){toast(e.message||'unknown error')}};
 $('#clr').onclick=()=>{$('#tName').value=$('#tUrl').value=$('#tTok').value=$('#tCmd').value='';$('#tAuth').value='none';form()};
 $('#addTool').onclick=async()=>{
   const tr=$('#tTr').value,b={type:tr==='rest'?'rest':'mcp',transport:tr,name:$('#tName').value.trim(),url:$('#tUrl').value.trim(),command:$('#tCmd').value.trim(),auth:$('#tAuth').value,authValue:$('#tTok').value,readOnly:$('#tRead').checked};
