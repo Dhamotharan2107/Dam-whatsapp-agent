@@ -204,6 +204,8 @@ def default_tenant(uid: str) -> Dict[str, Any]:
             "wagateToken": "",
             "webhookSecret": "",
             "botNumber": "",
+            "googleClientId": "",
+            "googleClientSecret": "",
             "connected": False,
         },
         "groups": [],
@@ -2813,6 +2815,12 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         secret_override = payload.get("webhookSecret")
         if isinstance(secret_override, str) and secret_override.strip():
             wa["webhookSecret"] = security.encrypt_secret(secret_override.strip()[:500])
+        google_override = payload.get("googleClientId")
+        if isinstance(google_override, str) and google_override.strip():
+            wa["googleClientId"] = google_override.strip()[:200]
+        google_secret_override = payload.get("googleSecret")
+        if isinstance(google_secret_override, str) and google_secret_override.strip():
+            wa["googleClientSecret"] = security.encrypt_secret(google_secret_override.strip()[:200])
         # Try to remember the bot's own number for mention matching.
         for dev in result.get("devices") or []:
             if isinstance(dev, dict) and str(dev.get("id") or "") == wa["deviceId"]:
@@ -2822,6 +2830,16 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         save_tenant(uid, tenant)
         return _json_response(200, {"ok": True, "connected": True, "deviceId": wa.get("deviceId")})
 
+    if route_name == "google/oauth":
+        # Set Google OAuth credentials for MCP link
+        client_id = payload.get("client_id")
+        client_secret = payload.get("client_secret")
+        if client_id:
+            tenant["googleClientId"] = client_id.strip()[:200]
+        if client_secret:
+            tenant["googleClientSecret"] = security.encrypt_secret(client_secret.strip()[:500])
+        save_tenant(uid, tenant)
+        return _json_response(200, {"ok": True, "message": "Google OAuth credentials saved"})
     if route_name == "groups":
         group_id = str(payload.get("id") or "").strip()
         if not group_id:
