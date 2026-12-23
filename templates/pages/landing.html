@@ -92,7 +92,7 @@ input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--
 <header><div class="bar">
   <a class="logo" href="#"><i>D</i>DAM WhatsApp Agent</a>
   <button class="nl hide" data-go="features">Features</button><button class="nl hide" data-go="pricing">Pricing</button><a class="nl" href="#contact">Contact</a>
-  <a class="btn" href="#login" id="navLogin">Sign in</a><a class="btn p" href="#register" style="margin-left:6px">Get started</a>
+  <a class="btn" href="/login" id="navLogin">Sign in</a><a class="btn p" href="/register" style="margin-left:6px">Get started</a>
 </div></header>
 
 <div class="view on" id="v-home">
@@ -100,7 +100,7 @@ input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--
    <span class="badge">AI WhatsApp automation, simplified</span>
    <h1>Turn WhatsApp into your team’s smartest <em>assistant.</em></h1>
    <p class="lead">Connect your WhatsApp, add your AI model and tools, and launch an assistant that answers from your own data. No code needed on the hosted plan.</p>
-   <div class="ctas"><a class="btn p big" href="#register">Get started</a><button class="btn big" data-go="pricing">View pricing</button></div>
+   <div class="ctas"><a class="btn p big" href="/register">Get started</a><button class="btn big" data-go="pricing">View pricing</button></div>
    <ul class="tk"><li>No setup files</li><li>One link for ChatGPT and Claude</li><li>Ready for MCP tools</li></ul>
    <div class="win" aria-label="Example conversation">
      <div class="tb"><i></i><i></i><i></i><span>DAM WhatsApp Agent</span><b>Live</b></div>
@@ -156,7 +156,7 @@ input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--
      <div class="plan hot"><span class="tg">Most chosen</span><h3>Hosted by us</h3><p class="muted" style="margin:0">We set it up and keep it running.</p>
        <div class="price">₹1,199 <small>per month</small></div><span class="muted" style="font-size:13px">+ ₹5,499 one-time setup fee</span>
        <ul><li>Setup and WhatsApp linking done for you</li><li>Hosted, with nothing to manage</li><li>Your own single MCP link</li><li>Private chats with an allowed list</li><li>Voice notes and photos</li><li>Updates included</li></ul>
-       <a class="btn p w" href="#register?plan=paid">Start with the hosted plan</a></div>
+       <a class="btn p w" href="/register?plan=paid">Start with the hosted plan</a></div>
      <div class="plan"><h3>Custom</h3><p class="muted" style="margin:0">For larger teams or special needs.</p>
        <div class="price" style="font-size:30px">Let’s talk</div><span class="muted">Priced to fit your project</span>
        <ul><li>Your own systems connected</li><li>Private deployment on your cloud</li><li>Custom tools and workflows</li><li>Training for your team</li></ul>
@@ -169,28 +169,10 @@ input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--
    <details><summary>What do I need to self-host?</summary><p>A server that runs Python, a database, a WaGate account for WhatsApp, and an NVIDIA API key for the model.</p></details>
   </div></section>
 
- <section class="s" style="padding-top:0"><div class="wrap"><div class="cta"><h2 style="color:#fff">Ready to try it with your team?</h2><p>Create an account and connect your first tool today.</p><a class="btn big" href="#register">Get started</a></div></div></section>
+ <section class="s" style="padding-top:0"><div class="wrap"><div class="cta"><h2 style="color:#fff">Ready to try it with your team?</h2><p>Create an account and connect your first tool today.</p><a class="btn big" href="/register">Get started</a></div></div></section>
 </div>
 
-<div class="view" id="v-login"><div class="auth">
-  <div class="aside" data-bg="side"><h2>Welcome back</h2><p>Open your dashboard to manage your groups, tools and MCP link.</p></div>
-  <form class="form" id="loginForm" novalidate><h2>Login</h2>
-    <label for="lEmail">Email</label><input id="lEmail" type="email" autocomplete="email" required>
-    <label for="lPass">Password</label><input id="lPass" type="password" autocomplete="current-password" required>
-    <div class="err" id="lErr" role="alert"></div><button class="btn p w big" id="lGo">Login</button>
-    <p class="muted" style="text-align:center">New here? <a href="#register">Create an account</a></p></form></div></div>
-
- <div class="view" id="v-register"><div class="auth">
-  <div class="aside" data-bg="side"><h2>Start in a few minutes</h2><p>Create your account, link WhatsApp, and connect your first tool.</p></div>
-  <form class="form" id="regForm" novalidate><h2>Create your account</h2><span class="pickd" id="pick" hidden>Hosted plan: ₹1,199 a month + ₹5,499 one-time setup</span>
-    <label for="rCompany">Company name</label><input id="rCompany" autocomplete="organization" required>
-    <div class="two"><div><label for="rName">Your name</label><input id="rName" autocomplete="name" required></div><div><label for="rPhone">Phone number</label><input id="rPhone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" required></div></div>
-    <label for="rEmail">Work email</label><input id="rEmail" type="email" autocomplete="email" required>
-    <div class="two"><div><label for="rPass">Password</label><input id="rPass" type="password" autocomplete="new-password" required></div><div><label for="rPass2">Confirm password</label><input id="rPass2" type="password" autocomplete="new-password" required></div></div>
-    <div class="err" id="rErr" role="alert"></div><button class="btn p w big" id="rGo">Create account</button>
-    <p class="muted" style="text-align:center">Already registered? <a href="#login">Login</a></p></form></div></div>
-
- <div class="view" id="v-contact"><div class="wrap s"><div class="band" style="align-items:start">
+  <div class="view" id="v-contact"><div class="wrap s"><div class="band" style="align-items:start">
    <div><h1 style="font-size:clamp(32px,4.4vw,48px)">Contact us</h1><p class="lead" style="margin-bottom:26px">Questions, a custom setup, or help getting started? Send a message and we will reply within one working day.</p>
      <div class="cinfo" id="cinfo"></div></div>
    <form class="form" id="contactForm" novalidate style="padding:0;max-width:none"><div class="two" style="margin-top:-16px"><div><label for="cName">Your name</label><input id="cName" autocomplete="name"></div><div><label for="cCompany">Company</label><input id="cCompany" autocomplete="organization"></div></div>
@@ -224,12 +206,15 @@ document.querySelectorAll('[data-bg]').forEach(el=>{const u=IMG[el.dataset.bg];c
 let plan='',topic='';
 const session=()=>{try{return JSON.parse(localStorage.getItem(SESSION_KEY)||'null')}catch(e){return null}};
 function route(){
-  const [name,q]=(location.hash.slice(1)||'home').split('?'),p=new URLSearchParams(q||'');
-  const id=['login','register','contact'].includes(name)?name:'home';plan=p.get('plan')||'';
+  const [name,q]=(location.hash.slice(1)||'home').split('?');
+  if(name==='login'||name==='register'){
+    location.replace('/'+name+(q?'?'+q:''));
+    return;
+  }
+  const id=name==='contact'?'contact':'home',p=new URLSearchParams(q||'');
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+id));
-  $('#pick').hidden=!(id==='register'&&plan==='paid');
   if(id==='contact'&&p.get('topic'))$('#cTopic').value=p.get('topic');
-  document.title=id==='home'?'DAM WhatsApp Agent: business answers inside WhatsApp':({login:'Login',register:'Create your account',contact:'Contact us'}[id])+' | DAM WhatsApp Agent';
+  document.title=id==='home'?'DAM WhatsApp Agent: business answers inside WhatsApp':'Contact us | DAM WhatsApp Agent';
   if(id!=='home')scrollTo(0,0);
 }
 addEventListener('hashchange',route);route();
@@ -249,19 +234,6 @@ async function run(btn,box,url,body,done){
   const d=await post(url,body);btn.disabled=false;btn.textContent=old;
   if(!d.ok)return box.textContent=d.error||'Something went wrong. Try again.';done(d)}
 const digits=v=>v.replace(/\D/g,'');
-$('#loginForm').onsubmit=e=>{e.preventDefault();const email=$('#lEmail').value.trim(),password=$('#lPass').value;
-  if(!email||!password)return $('#lErr').textContent='Enter your email and password.';
-  run($('#lGo'),$('#lErr'),'/api/auth/login',{action:'login',email,password},d=>{if(!d.session)return $('#lErr').textContent='Login failed. Try again.';
-    try{localStorage.setItem(SESSION_KEY,JSON.stringify(d.session))}catch(x){}location.href=AFTER_LOGIN})};
-$('#regForm').onsubmit=e=>{e.preventDefault();const er=$('#rErr'),b={action:'register',company:$('#rCompany').value.trim(),name:$('#rName').value.trim(),phone:$('#rPhone').value.trim(),email:$('#rEmail').value.trim(),password:$('#rPass').value,confirmPassword:$('#rPass2').value,plan:plan||'open'};
-  if(!b.company)return er.textContent='Enter your company name.';
-  if(!b.name)return er.textContent='Enter your name.';
-  if(digits(b.phone).length<8||digits(b.phone).length>15)return er.textContent='Enter your phone number with the country code.';
-  if(!/^\S+@\S+\.\S+$/.test(b.email))return er.textContent='Enter a valid email address.';
-  if(b.password.length<8)return er.textContent='Use a password of at least 8 characters.';
-  if(b.password!==b.confirmPassword)return er.textContent='The two passwords do not match.';
-  run($('#rGo'),er,'/api/auth/register',b,d=>{if(!d.session)return er.textContent='Could not create the account. Try again.';
-    try{localStorage.setItem(SESSION_KEY,JSON.stringify(d.session))}catch(x){}location.href=AFTER_LOGIN})};
 $('#contactForm').onsubmit=e=>{e.preventDefault();const er=$('#cErr'),b={name:$('#cName').value.trim(),company:$('#cCompany').value.trim(),phone:$('#cPhone').value.trim(),email:$('#cEmail').value.trim(),topic:$('#cTopic').value,message:$('#cMsg').value.trim()};
   if(!b.name)return er.textContent='Enter your name.';
   if(!b.phone&&!b.email)return er.textContent='Add a phone number or an email so we can reply.';
