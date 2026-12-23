@@ -152,6 +152,9 @@ section.on{animation:fadeUp .24s ease-out}
 .more-item b{display:block;font-size:14px}
 .more-item small{display:block;color:var(--mute);font-size:11.5px;margin-top:1px}
 .more-logout{margin-top:10px;width:100%;padding:13px;border-radius:14px;border:1px solid color-mix(in srgb,var(--bad) 40%,var(--line));background:transparent;color:var(--bad);font:700 14px inherit;cursor:pointer}
+.prompt-help{font-size:12px;line-height:1.55;color:var(--mute);margin:8px 0 0}
+.prompt-presets{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.prompt-presets .kb-chip{font-size:12px}
 .bn-ico svg{display:block}
 body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{display:none!important}
 @media(max-width:820px){
@@ -344,7 +347,15 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
   <div class="card"><h2>AI model</h2>
     <div class="two"><div><label for="mKey">NVIDIA API key</label><input id="mKey" type="password" autocomplete="off"></div>
     <div><label for="mModel">Model</label><select id="mModel"><option value="nvidia/nemotron-3.5-lightning-30b-a3b">Nemotron 3.5 Lightning (fast)</option><option value="nvidia/nemotron-3-ultra-550b-a55b">Nemotron 3 Ultra (stronger)</option><option value="moonshotai/kimi-k3.1-pro">Kimi K3.1 Pro (reasoning)</option><option value="nvidia/llama-3.1-nemotron-ultra-253b-v1">Llama 3.1 Nemotron Ultra 253B</option><option value="meta/llama-3.1-405b-instruct">Llama 3.1 405B Instruct</option><option value="meta/llama-3.1-70b-instruct">Llama 3.1 70B Instruct</option><option value="mistralai/mistral-nemo-instruct-2407">Mistral Nemo Instruct 2407</option><option value="google/gemma-2-27b-it">Gemma 2 27B IT</option></select></div></div>
-    <label for="mPrompt">Instructions for your company</label><textarea id="mPrompt" placeholder="You help our staff. Answer briefly. Amounts are in rupees."></textarea>
+    <label for="mPrompt">Agent prompt — how the assistant should talk</label>
+    <p class="prompt-help" style="margin:0 0 6px">Paste a persona like <b>“You are Dhamotharan…”</b> or <b>“You are a senior team leader…”</b>. It shapes the assistant's role and human WhatsApp voice while it answers from your business profile and knowledge.</p>
+    <textarea id="mPrompt" rows="6" placeholder="You are Dhamotharan, a friendly and helpful senior team leader.&#10;Talk like a real person on WhatsApp — warm, simple and concise.&#10;Use my business profile and knowledge to answer questions about me and my business.&#10;Never make up facts. If unsure, say so honestly and offer to help."></textarea>
+    <div class="prompt-presets">
+      <button type="button" class="kb-chip" data-agent-preset="personal">Dhamotharan (personal)</button>
+      <button type="button" class="kb-chip" data-agent-preset="leader">Senior team leader</button>
+      <button type="button" class="kb-chip" data-agent-preset="support">Human support</button>
+    </div>
+    <p class="prompt-help">Tip: start with “You are …”, say how they should talk, and let the assistant use your knowledge and business profile. Safety rules stay on top.</p>
     <div class="two"><div><label for="mConf">Tools that change data</label><select id="mConf"><option value="ask">Ask the person to confirm</option><option value="off">Never run them</option></select></div>
     <div class="two"><div><label for="mPer">Per person / hour</label><input id="mPer" type="number" min="1"></div><div><label for="mGrp">Per group / hour</label><input id="mGrp" type="number" min="1"></div></div></div>
     <button class="btn p" id="saveModel" style="margin-top:18px">Save model settings</button></div>
@@ -373,23 +384,23 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
 </section>
 
 <section id="knowledge">
-  <div class="eyebrow">Resume &amp; knowledge</div><h1>Upload your resume</h1>
-  <p class="sub">Upload a PDF, TXT or Markdown resume. Then ask anything about you — the assistant answers from your resume.</p>
+  <div class="eyebrow">Knowledge</div><h1>Upload knowledge</h1>
+  <p class="sub">Upload a PDF, TXT or Markdown file to your knowledge base. Then ask anything about you or your business — the assistant answers from your knowledge.</p>
   <div class="kb-grid">
     <div class="card">
-      <div class="kb-drop" id="kbDrop" tabindex="0" role="button" aria-label="Choose a resume file">
+      <div class="kb-drop" id="kbDrop" tabindex="0" role="button" aria-label="Choose a knowledge file">
         <div class="kb-drop-ico">↑</div>
-        <b>Drop your resume here</b>
+        <b>Drop your file here</b>
         <span>or click to choose a PDF, TXT or Markdown file</span>
         <small id="kbFileInfo">No file selected</small>
         <input type="file" id="kbFile" accept=".pdf,.txt,.md,.markdown" hidden>
       </div>
-      <button class="btn p w" id="kbUpload" style="margin-top:14px">Upload resume</button>
+      <button class="btn p w" id="kbUpload" style="margin-top:14px">Upload knowledge</button>
       <div id="kbMsg" class="sub" style="margin-top:10px;min-height:20px"></div>
     </div>
     <div class="card">
       <h2>Ask about me</h2>
-      <p class="sub" style="margin:-6px 0 14px">Ask a question from your resume and get an answer.</p>
+      <p class="sub" style="margin:-6px 0 14px">Ask a question from your uploaded knowledge and get an answer.</p>
       <div class="kb-ask-row"><input id="kbQ" placeholder="What are my skills and experience?"><button class="btn p" id="kbSearch">Ask</button></div>
       <div class="kb-chips">
         <button type="button" class="kb-chip" data-kbq="What are my key skills?">Key skills</button>
@@ -403,13 +414,13 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
   </div>
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px">
-      <div><h2 style="margin-bottom:2px">Resume &amp; saved chunks</h2><p class="sub" style="margin:0">Text from your uploaded resume, split into searchable chunks.</p></div>
+      <div><h2 style="margin-bottom:2px">Knowledge &amp; saved chunks</h2><p class="sub" style="margin:0">Text from your uploaded knowledge, split into searchable chunks.</p></div>
       <span class="tag n" id="kbCount">0 chunks</span>
     </div>
     <div id="kbList"></div>
     <details class="kb-manual">
       <summary>Add a chunk manually</summary>
-      <div class="two" style="margin-top:10px"><div><label for="kbTitle">Title</label><input id="kbTitle" placeholder="Skills summary"></div><div><label for="kbSrc">Source</label><input id="kbSrc" placeholder="pasted / resume.pdf"></div></div>
+      <div class="two" style="margin-top:10px"><div><label for="kbTitle">Title</label><input id="kbTitle" placeholder="Skills summary"></div><div><label for="kbSrc">Source</label><input id="kbSrc" placeholder="pasted / knowledge.pdf"></div></div>
       <label for="kbText">Text</label><textarea id="kbText" placeholder="Paste text here…"></textarea>
       <button class="btn p" id="kbAdd" style="margin-top:10px">Add chunk</button>
     </details>
@@ -425,9 +436,9 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
     <span class="bn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 9 9 0 0 1-3.7-.8L3 21l1.7-4.8A8.1 8.1 0 0 1 4 11.5 8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5Z"/></svg></span>
     <span class="bn-label">Chat</span>
   </button>
-  <button type="button" class="bn-item" data-p="knowledge" aria-label="Resume">
+  <button type="button" class="bn-item" data-p="knowledge" aria-label="Knowledge">
     <span class="bn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg></span>
-    <span class="bn-label">Resume</span>
+    <span class="bn-label">Knowledge</span>
   </button>
   <button type="button" class="bn-item" data-p="mcp" aria-label="MCP connections">
     <span class="bn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg></span>
@@ -595,7 +606,7 @@ function renderProfile(){
 function renderKnowledge(){
   const K=S.knowledge||[];
   const cnt=$('#kbCount');if(cnt)cnt.textContent=K.length+' chunk'+(K.length===1?'':'s');
-  $('#kbList').innerHTML=K.length?K.map(k=>`<div class="item"><div><b>${esc(k.title)}</b> <span class="tag n">${esc(k.source||'pasted')}</span><small>${esc(k.text||'').slice(0,180)}${k.text&&k.text.length>180?'…':''}</small></div><button class="btn s" data-kbdel="${esc(k.id)}">Delete</button></div>`).join(''):empty('No resume uploaded yet.','Upload a PDF, TXT or MD resume above to start asking about yourself.');
+  $('#kbList').innerHTML=K.length?K.map(k=>`<div class="item"><div><b>${esc(k.title)}</b> <span class="tag n">${esc(k.source||'pasted')}</span><small>${esc(k.text||'').slice(0,180)}${k.text&&k.text.length>180?'…':''}</small></div><button class="btn s" data-kbdel="${esc(k.id)}">Delete</button></div>`).join(''):empty('No knowledge uploaded yet.','Upload a PDF, TXT or MD file above to start adding knowledge.');
   saveLocalKb();
 }
 function form(){const t=$('#tTr').value,a=$('#tAuth').value;$('#urlBox').hidden=t==='stdio';$('#cmdBox').hidden=t!=='stdio';$('#restBox').hidden=t!=='rest';$('#tokBox').style.visibility=a==='none'?'hidden':'visible';$('#tTokL').textContent=a==='oauth'?'OAuth access token (optional)':'Bearer / access token';$('#tTok').placeholder=a==='oauth'?'Leave blank to sign in with OAuth':'token';$('#tUrlL').textContent=t==='rest'?'API base URL':'Server URL'}
@@ -682,9 +693,9 @@ if(kbDrop){
 }
 $('#kbUpload').onclick=async()=>{
   const f=kbSelected||($('#kbFile').files||[])[0];
-  if(!f)return toast('Choose a resume file first');
+  if(!f)return toast('Choose a knowledge file first');
   if(demo)return toast('Preview mode: connect the server to upload');
-  const msg=$('#kbMsg');msg.style.color='var(--mute)';msg.textContent='Uploading and reading your resume…';
+  const msg=$('#kbMsg');msg.style.color='var(--mute)';msg.textContent='Uploading and reading your knowledge…';
   const btn=$('#kbUpload');btn.disabled=true;
   const fd=new FormData();fd.append('file',f);
   try{
@@ -692,14 +703,14 @@ $('#kbUpload').onclick=async()=>{
     const j=await r.json().catch(()=>({}));
     if(!r.ok||!j.ok){msg.style.color='var(--bad)';msg.textContent=j.error||('Upload failed ('+r.status+')');return}
     kbSelected=null;$('#kbFile').value='';$('#kbFileInfo').textContent='No file selected';
-    await load();msg.style.color='var(--g2)';msg.textContent='Resume ready · '+j.added+' chunk(s) added. Ask a question about yourself.';
-    toast('Resume uploaded: '+j.added+' chunk(s) from '+f.name);
+    await load();msg.style.color='var(--g2)';msg.textContent='Knowledge ready · '+j.added+' chunk(s) added. Ask a question about yourself.';
+    toast('Knowledge uploaded: '+j.added+' chunk(s) from '+f.name);
   }catch(e){msg.style.color='var(--bad)';msg.textContent='Upload failed: '+e.message}
   finally{btn.disabled=false}
 };
 $('#kbSearch').onclick=async()=>{
   const q=$('#kbQ').value.trim();if(!q)return toast('Enter a question first');
-  const out=$('#kbResults');out.innerHTML='<p class="sub" style="margin:0">Thinking about your resume…</p>';
+  const out=$('#kbResults');out.innerHTML='<p class="sub" style="margin:0">Thinking about your knowledge…</p>';
   let answered=false;
   try{
     const a=await api('/ask',{text:q});
@@ -713,10 +724,16 @@ $('#kbSearch').onclick=async()=>{
   try{
     const r=await api('/knowledge/search',{query:q});
     const chunks=r.chunks||[];
-    out.innerHTML=chunks.length?'<div class="src" style="margin:0 0 8px"><span>Matching resume chunks</span></div>'+chunks.map(c=>'<div class="chunk"><b>'+esc(c.title)+' <span class="tag n">score '+(c.score||0).toFixed(2)+'</span></b>'+esc(c.text||'').slice(0,600)+((c.text||'').length>600?'…':'')+'</div>').join(''):'<p class="sub" style="margin:0">No matching resume chunks. Upload your resume first or try another question.</p>';
+    out.innerHTML=chunks.length?'<div class="src" style="margin:0 0 8px"><span>Matching knowledge chunks</span></div>'+chunks.map(c=>'<div class="chunk"><b>'+esc(c.title)+' <span class="tag n">score '+(c.score||0).toFixed(2)+'</span></b>'+esc(c.text||'').slice(0,600)+((c.text||'').length>600?'…':'')+'</div>').join(''):'<p class="sub" style="margin:0">No matching knowledge chunks. Upload knowledge first or try another question.</p>';
   }catch(e){out.innerHTML='<p class="sub" style="margin:0">'+esc(e.message)+'</p>'}
 };
 document.querySelectorAll('.kb-chip').forEach(b=>b.onclick=()=>{$('#kbQ').value=b.dataset.kbq||b.textContent.trim();$('#kbSearch').click()});
+const AGENT_PRESETS={
+  personal:'You are Dhamotharan, a friendly and helpful senior team leader.\nTalk like a real person on WhatsApp — warm, simple and concise.\nUse my business profile and knowledge to answer questions about me, my work and my business.\nNever make up facts. If unsure, say so honestly and offer to help.',
+  leader:'You are a senior team leader. Talk like a real person on WhatsApp — calm, friendly and direct.\nAnswer using the business profile and knowledge in simple, practical language.\nKeep replies short and helpful. Never make up facts. If unsure, say so and offer the next step.',
+  support:'You are a warm, helpful support person for this business.\nReply like a real human on WhatsApp: short, clear and polite. Use the business profile and knowledge to answer.\nNever sound like a robot or mention AI. If you do not know, say so honestly and help the person get the right answer.'
+};
+document.querySelectorAll('[data-agent-preset]').forEach(b=>b.onclick=()=>{const txt=AGENT_PRESETS[b.dataset.agentPreset];if(!txt)return;$('#mPrompt').value=txt;$('#mPrompt').focus();toast('Prompt filled — edit it or save model settings')});
 async function sendAsk(){
   const inp=$('#qIn'),q=inp.value.trim();if(!q||ASKING)return;
   inp.value='';inp.style.height='auto';ASKING=true;$('#ask').disabled=true;
