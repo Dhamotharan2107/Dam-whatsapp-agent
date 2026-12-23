@@ -339,9 +339,9 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
     <button class="btn p" id="saveWa" style="margin-top:18px">Save and check connection</button> <span id="waStatus" class="tag n"></span></div>
   <div class="card"><h2>Groups</h2><p class="sub">The assistant answers only in groups you switch on, when someone tags the number or replies to it.</p><div id="groups"></div><button class="btn s" id="refGroups" style="margin-top:12px">Refresh groups</button></div></div>
   <div class="card"><h2>Private chats</h2>
-    <p class="sub">When someone messages your number directly, the assistant answers only if their number is on this list. Everyone else gets no reply.</p>
-    <label class="sw"><input type="checkbox" id="pOn"> Answer private messages from allowed numbers</label>
-    <label class="sw" style="margin-top:10px"><input type="checkbox" id="pGrp"> In groups, only allowed numbers can trigger the assistant</label>
+    <p class="sub">When someone messages your number directly, the assistant replies to everyone while the allowed list is empty. Add numbers below to limit replies to only those people.</p>
+    <label class="sw"><input type="checkbox" id="pOn"> Answer private messages</label>
+    <label class="sw" style="margin-top:10px"><input type="checkbox" id="pGrp"> In groups, only allowed numbers can trigger the assistant (empty list = everyone)</label>
     <div class="two"><div><label for="pNum">Phone number with country code</label><input id="pNum" placeholder="+91 98765 43210" inputmode="tel"></div><div><label for="pName">Name</label><input id="pName" placeholder="Raja"></div></div>
     <button class="btn p" id="addNum" style="margin-top:14px">Add number</button><div id="nums" style="margin-top:10px"></div></div>
   <div class="card"><h2>AI model</h2>
@@ -357,7 +357,8 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
     </div>
     <p class="prompt-help">Tip: start with “You are …”, say how they should talk, and let the assistant use your knowledge and business profile. Safety rules stay on top.</p>
     <div class="two"><div><label for="mConf">Tools that change data</label><select id="mConf"><option value="ask">Ask the person to confirm</option><option value="off">Never run them</option></select></div>
-    <div class="two"><div><label for="mPer">Per person / hour</label><input id="mPer" type="number" min="1"></div><div><label for="mGrp">Per group / hour</label><input id="mGrp" type="number" min="1"></div></div></div>
+    <div class="two"><div><label for="mPer">Question limit per person / hour</label><input id="mPer" type="number" min="1"><p class="prompt-help">Maximum questions one person can ask in 60 minutes (groups and private chat).</p></div>
+    <div><label for="mGrp">Question limit per group / hour</label><input id="mGrp" type="number" min="1"><p class="prompt-help">Maximum questions the whole group can ask in 60 minutes.</p></div></div></div>
     <button class="btn p" id="saveModel" style="margin-top:18px">Save model settings</button></div>
 </section>
 
@@ -571,7 +572,7 @@ function render(){
   $('#groups').innerHTML=S.groups.length?S.groups.map((g,i)=>`<div class="item"><div><b>${esc(g.name)}</b><small>${esc(g.id)}</small></div><label class="sw"><input type="checkbox" data-g="${i}" ${g.enabled?'checked':''}> Answer here</label><div style="margin-top:8px"><label style="font-size:12px">Allowed sources (comma-separated, or * for all)</label><input style="width:220px;padding:4px 8px;font-size:12px" data-gsrc="${i}" value="${esc((g.sources||[]).join(', '))}" placeholder="tool_ads, tool_crm or *"></div></div>`).join(''):empty('No groups yet.','Link your number, then refresh.');
   $('#mKey').placeholder=M.hasKey?'Saved. Type to replace.':'nvapi-...';$('#mModel').value=M.model;$('#mConf').value=M.confirm;$('#mPrompt').value=M.prompt||'';$('#mPer').value=M.perPerson;$('#mGrp').value=M.perGroup;
   const P=S.privateChat;$('#pOn').checked=P.enabled;$('#pGrp').checked=P.limitGroups;
-  $('#nums').innerHTML=P.numbers.length?P.numbers.map(n=>`<div class="item"><div><b>${esc(n.name||'Allowed number')}</b><small>+${esc(n.number)}</small></div><div style="margin-top:6px"><label style="font-size:12px">Allowed sources (comma-separated, or * for all)</label><input style="width:220px;padding:4px 8px;font-size:12px" data-nsrc="${esc(n.number)}" value="${esc((n.sources||[]).join(', '))}" placeholder="tool_crm or *"></div><button class="btn s" data-rn="${esc(n.number)}">Remove</button></div>`).join(''):empty('No allowed numbers yet.','Unknown numbers are ignored until you add them here.');
+  $('#nums').innerHTML=P.numbers.length?P.numbers.map(n=>`<div class="item"><div><b>${esc(n.name||'Allowed number')}</b><small>+${esc(n.number)}</small></div><div style="margin-top:6px"><label style="font-size:12px">Allowed sources (comma-separated, or * for all)</label><input style="width:220px;padding:4px 8px;font-size:12px" data-nsrc="${esc(n.number)}" value="${esc((n.sources||[]).join(', '))}" placeholder="tool_crm or *"></div><button class="btn s" data-rn="${esc(n.number)}">Remove</button></div>`).join(''):empty('No allowed numbers — everyone is allowed.','Add a number above to restrict private chat replies to only that person.');
   $('#cmdNote').textContent=S.allowStdio?'Runs on the server.':'Local commands run on the server, so they are off for hosted accounts.';
   renderProfile();renderKnowledge();renderChat();
 }

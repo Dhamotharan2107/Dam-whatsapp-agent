@@ -2317,7 +2317,11 @@ def handle_group_hook(method: str, tenant_ident: str, body: bytes, headers: Opti
         return _json_response(200, {"ok": True, "ignored": True, "reason": "own_message"})
 
     # Allow-list gate: private chats always require it; groups only when
-    # privateChat.limitGroups is enabled. Never applies to /ask or the MCP link.
+    # privateChat.limitGroups is enabled. An empty allow-list means "allow
+    # everyone" so a fresh workspace works without adding numbers first.
+    # Never applies to /ask or the MCP link.
+    allowed_numbers = _allowed_number_set(tenant)
+    allow_everyone = not allowed_numbers
     needs_allow_list = is_private or bool(private_cfg.get("limitGroups"))
     identity: Dict[str, Any] = {"phone": "", "lid": "", "source": "", "error": ""}
     if needs_allow_list:
@@ -2335,13 +2339,15 @@ def handle_group_hook(method: str, tenant_ident: str, body: bytes, headers: Opti
                 "error": identity.get("error") or "not allowed",
             })
         if is_private:
-            if not private_cfg.get("enabled") or phone not in _allowed_number_set(tenant):
-                detail = "Private chat is disabled" if not private_cfg.get("enabled") else "Number is not on the allowed list"
-                _log_ignored_not_allowed(uid, phone, detail, event_type)
+            if not private_cfg.get("enabled"):
+                _log_ignored_not_allowed(uid, phone, "Private chat is disabled", event_type)
                 save_tenant(uid, tenant)
-                reason = "private_or_non_group" if not private_cfg.get("enabled") else "not_allowed"
-                return _json_response(200, {"ok": True, "ignored": True, "reason": reason})
-        elif phone not in _allowed_number_set(tenant):
+                return _json_response(200, {"ok": True, "ignored": True, "reason": "private_or_non_group"})
+            if not allow_everyone and phone not in allowed_numbers:
+                _log_ignored_not_allowed(uid, phone, "Number is not on the allowed list", event_type)
+                save_tenant(uid, tenant)
+                return _json_response(200, {"ok": True, "ignored": True, "reason": "not_allowed"})
+        elif not allow_everyone and phone not in allowed_numbers:
             _log_ignored_not_allowed(
                 uid, phone, "Sender is not on the allowed list (limitGroups is enabled)", event_type,
             )

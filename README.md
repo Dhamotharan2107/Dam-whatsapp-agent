@@ -138,8 +138,10 @@ routes like `/console/knowledge` still loads them correctly.
    - In **Settings / Groups**, refresh and enable only the WhatsApp groups the
      bot may answer. The bot only replies when tagged or when someone quotes a
      bot-sent message; disabled groups and its own messages are ignored. Private
-     chats are off by default: enable private chat and add allowed phone numbers
-     (or enable **limitGroups** to require the same allow-list for group senders).
+     chats are off by default: enable private chat to answer direct messages from
+     everyone, or add allowed phone numbers to restrict replies to only those
+     people (empty allow-list = everyone). Enable **limitGroups** to apply the
+     same allow-list to group senders.
    - In **Multi-MCP**, add Streamable HTTP / SSE MCP servers, local stdio
      commands (only when `ALLOW_STDIO` is enabled) or REST APIs (base URL +
      endpoints). Choose authentication `none`, `bearer` or `oauth`. For an
@@ -170,14 +172,16 @@ routes like `/console/knowledge` still loads them correctly.
   own/echo messages and duplicate message ids, stores up to 7 days of group
   messages, and feeds the last 15 into the model.
 - **Private chats and allow-list (per tenant)**: private messages are answered
-  only when `privateChat.enabled` is true **and** the sender's phone number is
-  in that tenant's allowed list. Unauthorized numbers receive no reply and no
-  outbound send; the event log records `"ignored: not allowed"` with the number
+  when `privateChat.enabled` is true. When the allowed list has numbers, only
+  senders on that list are answered; when the allowed list is empty, every
+  resolved private sender is answered. Unauthorized numbers receive no reply and
+  no outbound send; the event log records `"ignored: not allowed"` with the number
   (and reason) but never the message text. Numbers are stored as digits with
   country code (8–15 digits accepted; shorter or longer values are rejected).
-  When `privateChat.limitGroups` is true, group messages from senders not on
-  the allow-list are ignored the same way; when false, existing group rules
-  apply. The allow-list never blocks the MCP gateway or `/api/tenant/ask`.
+  When `privateChat.limitGroups` is true, group messages from senders not on a
+  non-empty allow-list are ignored the same way (empty list = everyone); when
+  false, existing group rules apply. The allow-list never blocks the MCP gateway
+  or `/api/tenant/ask`.
 - **LID senders**: WhatsApp LID identifiers (e.g. `…@lid` or bare 14–15 digit
   IDs) are never guessed into phone numbers. The real phone is taken only from
   a real phone field in the WaGate payload or resolved through WaGate
@@ -187,8 +191,12 @@ routes like `/console/knowledge` still loads them correctly.
   `@<bot number>` in text) or when the message quotes a message id the bot
   previously sent. Confirmation replies (`yes`) for a pending write action also
   trigger.
-- **Rate limits**: configurable per-person and per-group hourly limits. When a
-  limit is hit the group gets one notice per hour per bucket, not a reply to
+- **Rate limits**: configurable per-person and per-group hourly limits
+  (`perPerson` = max questions one person can ask in 60 minutes across groups
+  and private chat; `perGroup` = max questions the whole group can ask in 60
+  minutes; shown in Settings as "Question limit per person / hour" and
+  "Question limit per group / hour"). When a limit is hit the group gets one
+  notice per hour per bucket, not a reply to
   every message.
 - **Agent loop**: bounded tool rounds (6), 40s time budget and 8 KB tool result
   truncation. NVIDIA calls use `stream: false` and

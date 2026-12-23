@@ -1113,13 +1113,41 @@ class PrivateChatAllowListTests(TenantBase):
         self.assertEqual(events[0]["sender"], "919777777777")
         self.assertNotIn("secret group text", json.dumps(events))
 
+    def test_empty_allow_list_allows_everyone(self):
+        self.configure_ready_tenant()
+        self._settings(enabled=True, limit_groups=True)
+        state = self.call("GET", "/api/tenant/state", headers=self.headers_a)[2]
+        self.assertEqual(state["privateChat"]["numbers"], [])
+        sent, fake_post = self._post_spy([
+            nvidia_message(content="Private open answer."),
+            nvidia_message(content="Group open answer."),
+        ])
+        with mock.patch.object(core.requests, "post", side_effect=fake_post):
+            status, _, data = self.call("POST", "/hook/uidA", {
+                "from": "919888888888", "message": "hello privately", "message_id": "open1",
+            })
+            self.assertEqual(status, 200, data)
+            self.assertEqual(data["answer"], "Private open answer.")
+            self.assertTrue(data.get("private"))
+            self.assertEqual(sent[0]["json"]["to"], "919888888888")
+            status, _, group_data = self.call("POST", "/hook/uidA", {
+                "event": "message.received", "from": "g1@g.us", "sender": "919777777777",
+                "sender_name": "Ravi", "message": "@919000000001 status?",
+                "message_id": "open2", "mentions": ["919000000001"],
+            })
+            self.assertEqual(status, 200, group_data)
+            self.assertEqual(group_data["answer"], "Group open answer.")
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[1]["json"]["to"], "g1@g.us")
+
     def test_allow_list_is_isolated_per_tenant(self):
         self.configure_ready_tenant("uidA", "alice")
         self.configure_ready_tenant("uidB", "bob")
         self._add_number("919876543210", "Ravi", headers=self.headers_a)
+        self._add_number("919111111111", "Bob contact", headers=self.headers_b)
         self._settings(enabled=True, limit_groups=False, headers=self.headers_a)
         self._settings(enabled=True, limit_groups=False, headers=self.headers_b)
-        # Bob has no allowed numbers, so Alice's list must not authorize Bob.
+        # Bob has a different allowed number, so Alice's list must not authorize Bob.
         with mock.patch.object(core.requests, "post") as post:
             status, _, denied = self.call("POST", "/hook/uidB", {
                 "from": "919876543210", "message": "hello", "message_id": "iso1",
@@ -1131,7 +1159,7 @@ class PrivateChatAllowListTests(TenantBase):
         self.assertEqual(b_events[0]["status"], "ignored: not allowed")
         self.assertEqual(core._list_wagate_events("uidA"), [])
         state_b = self.call("GET", "/api/tenant/state", headers=self.headers_b)[2]
-        self.assertEqual(state_b["privateChat"]["numbers"], [])
+        self.assertEqual([n["number"] for n in state_b["privateChat"]["numbers"]], ["919111111111"])
 
         sent, fake_post = self._post_spy([nvidia_message(content="Alice answer.")])
         with mock.patch.object(core.requests, "post", side_effect=fake_post):
