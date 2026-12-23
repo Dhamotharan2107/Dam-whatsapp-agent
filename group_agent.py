@@ -2358,6 +2358,15 @@ def handle_group_hook(method: str, tenant_ident: str, body: bytes, headers: Opti
         return _json_response(400, {"ok": False, "error": "invalid payload"})
 
     event_type = str(data.get("event") or data.get("type") or "")[:80]
+    # Detect WaGate device logout events — these mean the session is no longer valid.
+    # When this happens we clear the connected flag so the console prompts the user
+    # to re‑establish the WaGate connection.
+    if event_type.lower().find("logged_out") != -1:
+        tenant["whatsapp"]["connected"] = False
+        save_tenant(uid, tenant)
+        # Also log a clear message so the operator knows why events may stop flowing.
+        print("[group-agent] WARNING: WaGate device logged out — session invalidated. "
+              "The console will show WaGate as disconnected. Re‑save WhatsApp settings to reconnect.")
     _record_payload_preview(tenant, data)
     parsed = parse_group_message(data)
     group_id = parsed["groupId"]
