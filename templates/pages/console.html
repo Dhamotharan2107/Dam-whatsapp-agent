@@ -339,6 +339,7 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
     <label for="wSecret" style="margin-top:12px">Webhook secret</label><input id="wSecret" type="password" autocomplete="off">
     <p class="prompt-help">WaGate sends an <b>X-Signature</b> header on every webhook request: HMAC-SHA256 of the raw body using this secret. Paste the secret from WaGate so requests are verified before the assistant trusts them.</p>
     <button class="btn p" id="saveWa" style="margin-top:18px">Save and check connection</button> <span id="waStatus" class="tag n"></span></div>
+<button class="btn s" id="resetWa" style="margin-top:6px;background:#f44336;color:#fff">Reset WaGate</button>
 <button class="btn s" id="testWaMsg" style="margin-top:6px;background:#e3f2fd;color:#1976d2">Test WhatsApp message</button></div>
   <div class="card"><h2>Groups</h2><p class="sub">The assistant answers only in groups you switch on, when someone tags the number or replies to it.</p><div id="groups"></div><button class="btn s" id="refGroups" style="margin-top:12px">Refresh groups</button></div></div>
   <div class="card"><h2>Private chats</h2>
@@ -649,7 +650,7 @@ $('#copyHook').onclick=()=>{navigator.clipboard?.writeText(S.whatsapp.webhookUrl
 $('#copyLink').onclick=()=>{navigator.clipboard?.writeText($('#lUrl').value);toast('Link copied')};
 $('#testLink').onclick=async()=>{$('#lTest').textContent='Testing...';try{const r=await api('/link/test',{});$('#lTest').textContent=r.toolCount+' tools found: '+r.tools.slice(0,4).join(', ')+(r.tools.length>4?'...':'')}catch(e){$('#lTest').textContent=demo?'Preview mode: connect the server to test.':e.message}};
 $('#refresh').onclick=()=>load();$('#refGroups').onclick=async()=>{await act('/groups/refresh',{});toast('Groups refreshed')};
-$('#testWaMsg').onclick=async()=>{if(!S.whatsapp.connected){toast('WaGate not connected');return};toast('Sending test message…');try{const r=await api('/ask',{text:'hi'});toast(r.answer||r.error||'ok');}catch(e){toast(e.message||'unknown error')}};
+$('#testWaMsg').onclick=async()=>{if(!S.whatsapp.connected){toast('WaGate not connected');return};const number=prompt('Enter phone number with country code (e.g. +91 98765 43210)','');if(!number)return;toast('Sending test message…');try{const r=await api('/ask',{text:'hi', number});toast(r.answer||r.error||'ok');}catch(e){toast(e.message||'unknown error')}};
 $('#clr').onclick=()=>{$('#tName').value=$('#tUrl').value=$('#tTok').value=$('#tCmd').value='';$('#tAuth').value='none';form()};
 $('#addTool').onclick=async()=>{
   const tr=$('#tTr').value,b={type:tr==='rest'?'rest':'mcp',transport:tr,name:$('#tName').value.trim(),url:$('#tUrl').value.trim(),command:$('#tCmd').value.trim(),auth:$('#tAuth').value,authValue:$('#tTok').value,readOnly:$('#tRead').checked};
@@ -666,6 +667,7 @@ $('#addTool').onclick=async()=>{
   }};
 $('#saveWa').onclick=async()=>{const b={wagateUrl:$('#wUrl').value.trim(),deviceId:$('#wDev').value.trim()};if($('#wTok').value)b.wagateToken=$('#wTok').value;if($('#wSecret').value)b.webhookSecret=$('#wSecret').value;
   const r=await act('/whatsapp',b,()=>Object.assign(S.whatsapp,{...b,hasToken:!!b.wagateToken||S.whatsapp.hasToken,hasWebhookSecret:!!b.webhookSecret||S.whatsapp.hasWebhookSecret,connected:true}));if(r){$('#wTok').value='';$('#wSecret').value='';toast('WhatsApp saved')}};
+$('#resetWa').onclick=async()=>{if(confirm('Are you sure you want to reset WaGate settings? This will clear all WaGate configuration and connected state.')){const r=await act('/tenant/reset',{},()=>Object.assign(S.whatsapp,{connected:false,hasToken:false,hasWebhookSecret:false}));toast(r.ok?'WaGate settings reset. Re-enter credentials in Settings → WhatsApp.':'Error reset');}};
 $('#saveModel').onclick=async()=>{const b={model:$('#mModel').value,confirm:$('#mConf').value,prompt:$('#mPrompt').value,perPerson:+$('#mPer').value,perGroup:+$('#mGrp').value};if($('#mKey').value)b.apiKey=$('#mKey').value;
   const r=await act('/model',b,()=>Object.assign(S.model,{...b,hasKey:!!b.apiKey||S.model.hasKey}));if(r){$('#mKey').value='';toast('Model settings saved')}};
 $('#saveProfile').onclick=async()=>{
