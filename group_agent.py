@@ -1734,9 +1734,18 @@ def retrieve_knowledge(tenant: Dict[str, Any], question: str) -> List[Dict[str, 
     if not knowledge:
         return []
     cheap = (str(question) or "").lower()
-    triggers = ("policy", "price", "pricing", "procedure", "how do", "how to",
-                "define", "definition", "means", "refund", "return", "terms",
-                "company", "about", "what is", "guideline")
+    triggers = (
+        "policy", "price", "pricing", "procedure", "how do", "how to",
+        "define", "definition", "means", "refund", "return", "terms",
+        "company", "about", "what is", "guideline",
+        # Resume / personal knowledge questions.
+        "resume", "cv", "curriculum", "experience", "skill", "education",
+        "project", "background", "qualification", "candidate", "profile",
+        "bio", "career", "job", "worked", "studied", "university", "college",
+        "degree", "certification", "achievement", "summary", "introduce",
+        "who is", "who are", "who am", "what does", "what has", "where did",
+        "where does", "when did", "years of experience", "tell me about",
+    )
     if not any(t in cheap for t in triggers):
         return []
     store = _knowledge_store(tenant)
@@ -3050,6 +3059,32 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         save_tenant(uid, tenant)
         _invalidate_tool_index(uid)
         return _json_response(200, {"ok": True, "added": len(chunks), "total": len(tenant.get("knowledge") or [])})
+
+    if route_name == "knowledge/restore":
+        incoming = payload.get("chunks")
+        if not isinstance(incoming, list):
+            return _json_response(400, {"ok": False, "error": "chunks must be a list"})
+        existing = tenant.get("knowledge") or []
+        if existing:
+            return _json_response(200, {"ok": True, "restored": 0, "total": len(existing)})
+        cleaned = []
+        for index, item in enumerate(incoming[:200]):
+            if not isinstance(item, dict):
+                continue
+            text_value = str(item.get("text") or "").strip()
+            if not text_value:
+                continue
+            title = str(item.get("title") or "Uploaded document").strip()[:200]
+            cleaned.append({
+                "id": str(item.get("id") or f"k{secrets.token_hex(6)}"),
+                "title": title,
+                "text": text_value[:12000],
+                "source": str(item.get("source") or "restored").strip()[:200],
+                "chunkNo": int(item.get("chunkNo") or index),
+            })
+        tenant["knowledge"] = cleaned[:200]
+        save_tenant(uid, tenant)
+        return _json_response(200, {"ok": True, "restored": len(tenant["knowledge"]), "total": len(tenant["knowledge"])})
 
     if route_name == "knowledge/delete":
         kid = str(payload.get("id") or "")

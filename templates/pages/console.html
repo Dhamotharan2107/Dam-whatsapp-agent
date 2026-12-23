@@ -82,7 +82,29 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 #ask{border:0;border-radius:14px;width:40px;height:40px;padding:0;display:grid;place-items:center;flex:none;background:var(--g);color:#fff;cursor:pointer;font-size:18px;line-height:1;box-shadow:none}
 #ask:disabled{opacity:.45;cursor:default}
 .composer-hint{font-size:11px;color:var(--mute);text-align:center;margin-top:8px}
-@media(max-width:820px){#chat.on{height:calc(100dvh - 120px)}.chat-scroll{padding:16px}.crow{max-width:94%}.chat-head h1{font-size:26px}}
+.kb-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:18px}
+.kb-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px;min-height:210px;padding:26px 18px;border:1.5px dashed color-mix(in srgb,var(--g) 45%,var(--line));border-radius:20px;background:var(--bg);cursor:pointer;transition:border-color .15s,background .15s,transform .15s}
+.kb-drop:hover,.kb-drop.drag{border-color:var(--g);background:var(--tint)}
+.kb-drop.drag{transform:scale(1.01)}
+.kb-drop-ico{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:var(--tint);color:var(--g2);font-size:22px;font-weight:800;margin-bottom:4px}
+.kb-drop b{font-size:16px}.kb-drop span{font-size:13px;color:var(--mute)}
+.kb-drop small{font-size:12px;color:var(--g2);font-weight:600;margin-top:4px;overflow-wrap:anywhere}
+.kb-ask-row{display:flex;gap:8px;align-items:center}
+.kb-ask-row input{flex:1;min-width:0}
+.kb-ask-row .btn{flex:none;padding:10px 16px}
+.kb-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.kb-chip{font:inherit;font-size:12px;font-weight:600;color:var(--g2);background:var(--tint);border:1px solid color-mix(in srgb,var(--g) 25%,transparent);border-radius:99px;padding:5px 11px;cursor:pointer}
+.kb-chip:hover{border-color:var(--g)}
+.kb-answer{margin-top:14px;min-height:24px}
+.kb-answer .ans{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:12px 14px;font-size:14px;line-height:1.55;overflow-wrap:anywhere}
+.kb-answer .src{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.kb-answer .src span{font-size:11px;font-weight:700;color:var(--g2);background:var(--tint);padding:3px 9px;border-radius:99px}
+.kb-answer .chunk{padding:10px 0;border-top:1px solid var(--line);font-size:13px;color:var(--mute)}
+.kb-answer .chunk:first-child{border-top:0;padding-top:0}
+.kb-answer .chunk b{display:block;color:var(--ink);margin-bottom:2px}
+.kb-manual{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.kb-manual summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--mute)}
+@media(max-width:820px){.kb-grid{grid-template-columns:1fr}#chat.on{height:calc(100dvh - 120px)}.chat-scroll{padding:16px}.crow{max-width:94%}.chat-head h1{font-size:26px}}
 .banner{background:var(--tint);border:1px dashed var(--g);border-radius:14px;padding:9px 14px;margin-bottom:18px;font-size:13px}
 #toast{position:fixed;bottom:22px;right:22px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none}#toast.on{opacity:1}
 @media(max-width:820px){.grid,.two,.how{grid-template-columns:1fr}.g3{grid-template-columns:1fr 1fr 1fr}header{gap:10px;padding:10px 4vw}.logo span{display:none}.node{width:88px}.hide{display:none}}.wa-title-row{flex-direction:column;align-items:flex-start}.wa-toggle-status{margin-top:8px}.two{grid-template-columns:1fr}.grid-2{grid-template-columns:1fr}.how{grid-template-columns:1fr}.modules{grid-template-columns:1fr}.stats{grid-template-columns:1fr}.actions{grid-template-columns:1fr}.wrap{padding:24px 14px 48px}.hello{padding:24px 20px;border-radius:18px}.nav-links{display:none}.node{width:100%}.chat .m{max-width:95%}.tb span{margin-left:4px}.event-top time{margin-left:0;width:100%}}.prefers-reduced-motion:reduce{html{scroll-behavior:auto}}@media(max-width:560px){.grid,.two,.how,.modules,.stats,.actions{grid-template-columns:1fr}.wrap{padding:20px 12px 40px}.hello{padding:20px 16px;border-radius:14px}.node{width:100%}.chat .m{max-width:100%}.tb{font-size:12px;padding:8px 12px}.tb span{margin-left:2px}.event-top time{font-size:10px}}.prefers-reduced-motion:reduce{html{scroll-behavior:auto}*{transition:none!important}}
@@ -222,17 +244,46 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 </section>
 
 <section id="knowledge">
-  <div class="eyebrow">Knowledge base</div><h1>Company knowledge</h1>
-  <p class="sub">Paste policies, prices and procedures. The assistant retrieves the most relevant chunks when a question needs them.</p>
-  <div class="card">
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><input id="kbTitle" placeholder="Title"><input id="kbText" placeholder="Or paste text here"><button class="btn p" id="kbAdd">Add chunk</button></div>
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px"><input type="file" id="kbFile" accept=".txt,.md,.markdown,.pdf"><button class="btn" id="kbUpload">Upload file</button><span class="sub">PDF, MD or TXT — text is extracted and chunked automatically.</span></div>
-    <label for="kbSrc">Source</label><input id="kbSrc" placeholder="pasted / policy.txt / price-list.md">
-    <div id="kbList"></div><div id="kbMsg" class="sub" style="margin-top:8px;color:var(--bad)"></div>
+  <div class="eyebrow">Resume &amp; knowledge</div><h1>Upload your resume</h1>
+  <p class="sub">Upload a PDF, TXT or Markdown resume. Then ask anything about you — the assistant answers from your resume.</p>
+  <div class="kb-grid">
+    <div class="card">
+      <div class="kb-drop" id="kbDrop" tabindex="0" role="button" aria-label="Choose a resume file">
+        <div class="kb-drop-ico">↑</div>
+        <b>Drop your resume here</b>
+        <span>or click to choose a PDF, TXT or Markdown file</span>
+        <small id="kbFileInfo">No file selected</small>
+        <input type="file" id="kbFile" accept=".pdf,.txt,.md,.markdown" hidden>
+      </div>
+      <button class="btn p w" id="kbUpload" style="margin-top:14px">Upload resume</button>
+      <div id="kbMsg" class="sub" style="margin-top:10px;min-height:20px"></div>
+    </div>
+    <div class="card">
+      <h2>Ask about me</h2>
+      <p class="sub" style="margin:-6px 0 14px">Ask a question from your resume and get an answer.</p>
+      <div class="kb-ask-row"><input id="kbQ" placeholder="What are my skills and experience?"><button class="btn p" id="kbSearch">Ask</button></div>
+      <div class="kb-chips">
+        <button type="button" class="kb-chip" data-kbq="What are my key skills?">Key skills</button>
+        <button type="button" class="kb-chip" data-kbq="Summarize my work experience.">Experience</button>
+        <button type="button" class="kb-chip" data-kbq="What is my education?">Education</button>
+        <button type="button" class="kb-chip" data-kbq="What projects have I built?">Projects</button>
+        <button type="button" class="kb-chip" data-kbq="How can someone contact me?">Contact</button>
+      </div>
+      <div id="kbResults" class="kb-answer"></div>
+    </div>
   </div>
-  <div class="card"><h2>Test retrieval</h2>
-    <div style="display:flex;gap:10px"><input id="kbQ" placeholder="Ask about a policy or price"><button class="btn p" id="kbSearch">Search chunks</button></div>
-    <div id="kbResults" style="margin-top:10px"></div>
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px">
+      <div><h2 style="margin-bottom:2px">Resume &amp; saved chunks</h2><p class="sub" style="margin:0">Text from your uploaded resume, split into searchable chunks.</p></div>
+      <span class="tag n" id="kbCount">0 chunks</span>
+    </div>
+    <div id="kbList"></div>
+    <details class="kb-manual">
+      <summary>Add a chunk manually</summary>
+      <div class="two" style="margin-top:10px"><div><label for="kbTitle">Title</label><input id="kbTitle" placeholder="Skills summary"></div><div><label for="kbSrc">Source</label><input id="kbSrc" placeholder="pasted / resume.pdf"></div></div>
+      <label for="kbText">Text</label><textarea id="kbText" placeholder="Paste text here…"></textarea>
+      <button class="btn p" id="kbAdd" style="margin-top:10px">Add chunk</button>
+    </details>
   </div>
 </section>
 </main>
@@ -253,6 +304,21 @@ let CHAT=[],ASKING=false;
 const chatKey=()=>'wa-chat-v1:'+((S.account&&S.account.uid)||'anon');
 const loadLocalChat=()=>{try{const v=JSON.parse(localStorage.getItem(chatKey())||'[]');return Array.isArray(v)?v:[]}catch(e){return []}};
 const saveLocalChat=()=>{try{localStorage.setItem(chatKey(),JSON.stringify(CHAT.slice(-200)))}catch(e){}};
+let KB_RESTORING=false,kbSelected=null;
+const kbKey=()=>'wa-kb-v1:'+((S.account&&S.account.uid)||'anon');
+const loadLocalKb=()=>{try{const v=JSON.parse(localStorage.getItem(kbKey())||'[]');return Array.isArray(v)?v:[]}catch(e){return []}};
+const saveLocalKb=()=>{try{const k=S.knowledge||[];if(k.length)localStorage.setItem(kbKey(),JSON.stringify(k.slice(-200)));else localStorage.removeItem(kbKey())}catch(e){}};
+async function syncLocalKb(){
+  if(demo||KB_RESTORING)return;
+  const K=S.knowledge||[];
+  if(K.length){saveLocalKb();return}
+  const local=loadLocalKb();if(!local.length)return;
+  KB_RESTORING=true;
+  try{
+    const r=await api('/knowledge/restore',{chunks:local});
+    if(r&&r.restored){const st=await api('/state');if(st&&st.account&&Array.isArray(st.tools)){S=st;render();saveLocalKb()}}
+  }catch(e){}finally{KB_RESTORING=false}
+}
 const $=s=>document.querySelector(s),esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),2200)};
 async function api(p,b){const r=await fetch(API+p,{method:b?'POST':'GET',headers:{'Content-Type':'application/json',...authHeaders()},body:b?JSON.stringify(b):undefined});
@@ -261,7 +327,7 @@ async function api(p,b){const r=await fetch(API+p,{method:b?'POST':'GET',headers
 async function load(){try{const st=await api('/state');if(!st||!st.account||!Array.isArray(st.tools)||!st.whatsapp||!st.model)throw new Error('Unexpected state response');S=st;demo=false}catch(e){demo=true}
   const server=Array.isArray(S.chatHistory)?S.chatHistory:[];
   if(server.length)CHAT=server;else if(!CHAT.length)CHAT=loadLocalChat();
-  saveLocalChat();render()}
+  saveLocalChat();render();syncLocalKb()}
 async function act(p,b,local){try{const o=await api(p,b);demo=false;await load();const m=$('#toolMsg');if(m){m.textContent='';m.style.color=''}return o}
   catch(e){if(!demo&&!/fetch|Load failed|Network/i.test(e.message)){toast(e.message);const m=$('#toolMsg');if(m){m.style.color='';m.textContent=e.message}return null}demo=true;local&&local();render();return{ok:true}}}
 const empty=(a,b)=>`<div class="empty"><b>${a}</b>${b}</div>`;
@@ -331,8 +397,9 @@ function renderProfile(){
 }
 function renderKnowledge(){
   const K=S.knowledge||[];
-  $('#kbList').innerHTML=K.length?K.map(k=>`<div class="item"><div><b>${esc(k.title)}</b> <span class="tag n">${esc(k.source||'pasted')}</span><small>${esc(k.text||'').slice(0,160)}${k.text&&k.text.length>160?'…':''}</small></div><button class="btn s" data-kbdel="${esc(k.id)}">Delete</button></div>`).join(''):empty('No knowledge chunks yet.','Add your first policy, price or procedure.');
-  $('#kbMsg').textContent='';
+  const cnt=$('#kbCount');if(cnt)cnt.textContent=K.length+' chunk'+(K.length===1?'':'s');
+  $('#kbList').innerHTML=K.length?K.map(k=>`<div class="item"><div><b>${esc(k.title)}</b> <span class="tag n">${esc(k.source||'pasted')}</span><small>${esc(k.text||'').slice(0,180)}${k.text&&k.text.length>180?'…':''}</small></div><button class="btn s" data-kbdel="${esc(k.id)}">Delete</button></div>`).join(''):empty('No resume uploaded yet.','Upload a PDF, TXT or MD resume above to start asking about yourself.');
+  saveLocalKb();
 }
 function form(){const t=$('#tTr').value,a=$('#tAuth').value;$('#urlBox').hidden=t==='stdio';$('#cmdBox').hidden=t!=='stdio';$('#restBox').hidden=t!=='rest';$('#tokBox').style.visibility=a==='none'?'hidden':'visible';$('#tTokL').textContent=a==='oauth'?'OAuth access token (optional)':'Bearer / access token';$('#tTok').placeholder=a==='oauth'?'Leave blank to sign in with OAuth':'token';$('#tUrlL').textContent=t==='rest'?'API base URL':'Server URL'}
 $('#tTr').onchange=$('#tAuth').onchange=form;
@@ -400,22 +467,54 @@ $('#pfGSave').onclick=async()=>{
 $('#kbAdd').onclick=async()=>{
   const title=$('#kbTitle').value.trim(),text=$('#kbText').value.trim(),src=$('#kbSrc').value.trim()||'pasted';
   if(!title||!text)return toast('Title and text are required');
-  const r=await act('/knowledge',{title,text,source:src},()=>{S.knowledge.push({id:'k'+Date.now(),title,text,source,chunkNo:0});renderKnowledge()});if(r){$('#kbTitle').value=$('#kbText').value='';toast('Added '+r.added+' chunk(s)')}}
+  const r=await act('/knowledge',{title,text,source:src},()=>{S.knowledge.push({id:'k'+Date.now(),title,text,source:src,chunkNo:0});renderKnowledge()});if(r){$('#kbTitle').value=$('#kbText').value='';toast('Added '+r.added+' chunk(s)')}}
+const pickKbFile=f=>{if(!f)return;kbSelected=f;$('#kbFileInfo').textContent=f.name+' · '+Math.max(1,Math.round(f.size/1024))+' KB';$('#kbMsg').textContent='';$('#kbMsg').style.color=''};
+$('#kbFile').onchange=e=>pickKbFile((e.target.files||[])[0]);
+const kbDrop=$('#kbDrop');
+if(kbDrop){
+  kbDrop.onclick=()=>$('#kbFile').click();
+  kbDrop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('#kbFile').click()}};
+  ['dragenter','dragover'].forEach(ev=>kbDrop.addEventListener(ev,e=>{e.preventDefault();kbDrop.classList.add('drag')}));
+  ['dragleave','drop'].forEach(ev=>kbDrop.addEventListener(ev,e=>{e.preventDefault();kbDrop.classList.remove('drag')}));
+  kbDrop.addEventListener('drop',e=>{const f=(e.dataTransfer&&e.dataTransfer.files||[])[0];if(f)pickKbFile(f)});
+}
 $('#kbUpload').onclick=async()=>{
-  const f=($('#kbFile').files||[])[0];
-  if(!f)return toast('Choose a file first');
+  const f=kbSelected||($('#kbFile').files||[])[0];
+  if(!f)return toast('Choose a resume file first');
   if(demo)return toast('Preview mode: connect the server to upload');
+  const msg=$('#kbMsg');msg.style.color='var(--mute)';msg.textContent='Uploading and reading your resume…';
+  const btn=$('#kbUpload');btn.disabled=true;
   const fd=new FormData();fd.append('file',f);
   try{
     const r=await fetch(API+'/knowledge',{method:'POST',headers:authHeaders(),body:fd});
     const j=await r.json().catch(()=>({}));
-    if(!r.ok||!j.ok){$('#kbMsg').textContent=j.error||('Upload failed ('+r.status+')');return}
-    await load();$('#kbFile').value='';$('#kbMsg').textContent='';toast('Added '+j.added+' chunk(s) from '+f.name);
-  }catch(e){$('#kbMsg').textContent='Upload failed: '+e.message}
-}
+    if(!r.ok||!j.ok){msg.style.color='var(--bad)';msg.textContent=j.error||('Upload failed ('+r.status+')');return}
+    kbSelected=null;$('#kbFile').value='';$('#kbFileInfo').textContent='No file selected';
+    await load();msg.style.color='var(--g2)';msg.textContent='Resume ready · '+j.added+' chunk(s) added. Ask a question about yourself.';
+    toast('Resume uploaded: '+j.added+' chunk(s) from '+f.name);
+  }catch(e){msg.style.color='var(--bad)';msg.textContent='Upload failed: '+e.message}
+  finally{btn.disabled=false}
+};
 $('#kbSearch').onclick=async()=>{
-  const q=$('#kbQ').value.trim();if(!q)return toast('Enter a query');
-  try{const r=await api('/knowledge/search',{query:q});$('#kbResults').innerHTML=(r.chunks||[]).map(c=>`<div class="item"><div><b>${esc(c.title)}</b> <span class="tag n">score ${(c.score||0).toFixed(2)}</span><small>${esc(c.text||'').slice(0,200)}${c.text&&c.text.length>200?'…':''}</small></div></div>`).join('')||'<p class="sub">No matching chunks.</p>'}catch(e){$('#kbResults').textContent=e.message}}
+  const q=$('#kbQ').value.trim();if(!q)return toast('Enter a question first');
+  const out=$('#kbResults');out.innerHTML='<p class="sub" style="margin:0">Thinking about your resume…</p>';
+  let answered=false;
+  try{
+    const a=await api('/ask',{text:q});
+    if(a&&a.answer){
+      answered=true;
+      const chunks=(a.retrieved&&a.retrieved.chunks)||[];
+      out.innerHTML='<div class="ans">'+esc(a.answer)+'</div>'+(chunks.length?'<div class="src">'+chunks.map(c=>'<span>'+esc(c.title)+'</span>').join('')+'</div>':'');
+    }
+  }catch(e){}
+  if(answered)return;
+  try{
+    const r=await api('/knowledge/search',{query:q});
+    const chunks=r.chunks||[];
+    out.innerHTML=chunks.length?'<div class="src" style="margin:0 0 8px"><span>Matching resume chunks</span></div>'+chunks.map(c=>'<div class="chunk"><b>'+esc(c.title)+' <span class="tag n">score '+(c.score||0).toFixed(2)+'</span></b>'+esc(c.text||'').slice(0,600)+((c.text||'').length>600?'…':'')+'</div>').join(''):'<p class="sub" style="margin:0">No matching resume chunks. Upload your resume first or try another question.</p>';
+  }catch(e){out.innerHTML='<p class="sub" style="margin:0">'+esc(e.message)+'</p>'}
+};
+document.querySelectorAll('.kb-chip').forEach(b=>b.onclick=()=>{$('#kbQ').value=b.dataset.kbq||b.textContent.trim();$('#kbSearch').click()});
 async function sendAsk(){
   const inp=$('#qIn'),q=inp.value.trim();if(!q||ASKING)return;
   inp.value='';inp.style.height='auto';ASKING=true;$('#ask').disabled=true;
