@@ -131,7 +131,7 @@ class PromptLayerTests(unittest.TestCase):
 
     def test_layer_names(self):
         self.assertEqual(prompt_layers.prompt_layers(), [
-            "core_rules", "whatsapp_style", "business_profile", "agent_persona",
+            "core_rules", "agent_persona", "whatsapp_style", "business_profile",
             "date_cheat_sheet", "retrieved_knowledge", "tool_hints",
         ])
 
@@ -144,15 +144,20 @@ class PromptLayerTests(unittest.TestCase):
         prompt = prompt_layers.build_system_prompt(tenant)
         self.assertIn("Agent persona & instructions", prompt)
         self.assertIn("You are Dhamotharan", prompt)
-        self.assertIn("this defines who you are", prompt)
+        self.assertIn("HIGHEST PRIORITY", prompt)
         self.assertIn("including questions like 'who are you'", prompt)
-        self.assertIn("answer with the persona's name and role", prompt)
+        self.assertIn("Follow its rules and examples exactly", prompt)
+        self.assertIn("answer in first person", prompt)
         self.assertIn("never call yourself DAM AI while a persona is supplied", prompt)
+        self.assertIn("Generic WhatsApp style (use only where it does not conflict", prompt)
+        self.assertIn("FINAL REMINDER", prompt)
         self.assertIn("Talk like a real person on WhatsApp", prompt)
         core_i = prompt.find("Core rules")
         persona_i = prompt.find("Agent persona & instructions")
+        style_i = prompt.find("Generic WhatsApp style")
         date_i = prompt.find("Date cheat sheet")
         self.assertLess(core_i, persona_i)
+        self.assertLess(persona_i, style_i)
         self.assertLess(persona_i, date_i)
 
     def test_without_persona_default_identity_is_dam_ai(self):
