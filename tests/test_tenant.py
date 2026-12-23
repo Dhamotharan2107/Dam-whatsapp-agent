@@ -667,6 +667,24 @@ class WebhookTests(TenantBase):
         self.assertEqual(activity["group"], "Management")
         self.assertEqual(tenant["stats"]["questions"], 2)
 
+    def test_group_duplicate_without_message_id_is_ignored(self):
+        self.configure_ready_tenant()
+        sent, fake_post = self._nvidia_and_wagate()
+        self._responses = [nvidia_message(content="Answer one.")]
+        payload = {
+            "event": "message.received",
+            "from": "g1@g.us",
+            "sender": "919999999999",
+            "sender_name": "Ravi",
+            "message": "@919000000001 hello",
+        }
+        with mock.patch.object(core.requests, "post", side_effect=fake_post):
+            first = self.call("POST", "/hook/uidA", payload)[2]
+            second = self.call("POST", "/hook/uidA", dict(payload))[2]
+        self.assertTrue(first.get("ok"), first)
+        self.assertTrue(second.get("duplicate"), second)
+        self.assertEqual(len(sent), 1)
+
     def test_signature_verified_per_tenant(self):
         tenant = self.configure_ready_tenant()
         secret = "whsec_tenant_a"

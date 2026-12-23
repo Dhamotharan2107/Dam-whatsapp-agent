@@ -2430,9 +2430,9 @@ def handle_group_hook(method: str, tenant_ident: str, body: bytes, headers: Opti
 
     if is_private:
         phone = str(identity.get("phone") or "")
-        if parsed["messageId"] and not core._claim_incoming(
+        if not core._claim_incoming(
             uid, parsed["messageId"], phone, parsed["text"],
-            include_content=False,
+            include_content=not parsed["messageId"],
         ):
             save_tenant(uid, tenant)
             return _json_response(200, {"ok": True, "duplicate": True})
@@ -2503,9 +2503,9 @@ def handle_group_hook(method: str, tenant_ident: str, body: bytes, headers: Opti
     if not group or not group.get("enabled"):
         save_tenant(uid, tenant)
         return _json_response(200, {"ok": True, "ignored": True, "reason": "group_not_enabled"})
-    if parsed["messageId"] and not core._claim_incoming(
+    if not core._claim_incoming(
         uid, parsed["messageId"], sender, parsed["text"],
-        include_content=False,
+        include_content=not parsed["messageId"],
     ):
         save_tenant(uid, tenant)
         return _json_response(200, {"ok": True, "duplicate": True})
