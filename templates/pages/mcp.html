@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}DAM WhatsApp Agent{% endblock %}
+
+{% block extra_head %}
+<meta http-equiv="refresh" content="0; url=/console#mcp">
+
+<script>location.replace('/console#mcp');</script>
+{% endblock %}
+
+{% block content %}
+<p>Redirecting to Multi-MCP… <a href="/console#mcp">Open Multi-MCP</a></p>
+{% endblock %}

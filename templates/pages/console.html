@@ -1,10 +1,9 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DAM WhatsApp Agent</title>
-<link rel="stylesheet" href="auth.css">
+{% extends "base.html" %}
+
+{% block title %}DAM WhatsApp Agent{% endblock %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="/auth.css">
 <style>
 body.locked>header,body.locked>main{display:none!important}
 :root{--bg:#f6f9fb;--card:#fff;--ink:#0f172a;--mute:#64748b;--line:#e4eaf0;--g:#0f9d73;--g2:#0a7a59;--tint:#e8f7f1;--bad:#c2410c;--r:22px;--sh:0 10px 30px -14px rgba(15,60,50,.25);color-scheme:light}
@@ -62,8 +61,11 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 #toast{position:fixed;bottom:22px;right:22px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none}#toast.on{opacity:1}
 @media(max-width:820px){.grid,.two,.how{grid-template-columns:1fr}.g3{grid-template-columns:1fr 1fr 1fr}header{gap:10px;padding:10px 4vw}.logo span{display:none}.node{width:88px}.hide{display:none}}.wa-title-row{flex-direction:column;align-items:flex-start}.wa-toggle-status{margin-top:8px}.two{grid-template-columns:1fr}.grid-2{grid-template-columns:1fr}.how{grid-template-columns:1fr}.modules{grid-template-columns:1fr}.stats{grid-template-columns:1fr}.actions{grid-template-columns:1fr}.wrap{padding:24px 14px 48px}.hello{padding:24px 20px;border-radius:18px}.nav-links{display:none}.node{width:100%}.chat .m{max-width:95%}.tb span{margin-left:4px}.event-top time{margin-left:0;width:100%}}.prefers-reduced-motion:reduce{html{scroll-behavior:auto}}@media(max-width:560px){.grid,.two,.how,.modules,.stats,.actions{grid-template-columns:1fr}.wrap{padding:20px 12px 40px}.hello{padding:20px 16px;border-radius:14px}.node{width:100%}.chat .m{max-width:100%}.tb{font-size:12px;padding:8px 12px}.tb span{margin-left:2px}.event-top time{font-size:10px}}.prefers-reduced-motion:reduce{html{scroll-behavior:auto}*{transition:none!important}}
 </style>
-</head>
-<body class="locked">
+{% endblock %}
+
+{% block body_attrs %} class="locked"{% endblock %}
+
+{% block content %}
 <div id="authRoot"></div>
 <header>
   <div class="logo"><i>D</i><span id="brand">DAM WhatsApp Agent</span></div>
@@ -197,8 +199,10 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 </section>
 </main>
 <div id="toast" role="status"></div>
+{% endblock %}
 
-<script src="auth.js"></script>
+{% block scripts %}
+<script src="/auth.js"></script>
 <script>
 const API='/api/tenant',authHeaders=()=>{try{const s=JSON.parse(localStorage.getItem('wa-auth-v2')||'null');if(s&&s.uid&&s.token){const h={'X-User-Id':s.uid,'X-Session-Token':s.token};try{h['X-User-Session']=encodeURIComponent(JSON.stringify(s))}catch(e){}return h}}catch(e){}return {}};
 let S={brand:'DAM WhatsApp Agent',account:{name:'there',uid:'uid0000',email:'',phone:''},allowStdio:false,
@@ -356,5 +360,4 @@ $('#ask').onclick=async()=>{const q=$('#qIn').value.trim();if(!q)return;const c=
 $('#qIn').onkeydown=e=>{if(e.key==='Enter')$('#ask').click()};
 form();load();const path=(location.pathname||'/').replace(/\/+$/, '');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',profile:'profile',knowledge:'knowledge',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page]);window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2]);});
 </script>
-</body>
-</html>
+{% endblock %}

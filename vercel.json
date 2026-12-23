@@ -1,52 +1,199 @@
 {
   "functions": {
-    "api/index.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/chat.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/agent.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/webhook.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/config.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/health.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/templates.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/send_template.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/knowledge.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/wagate.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/auth/register.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/auth/login.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/auth/session.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/auth/wagate.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/auth/connect.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/auth/groq.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/auth/mcp_list.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/auth/mcp_add.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/auth/mcp_update.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/auth/mcp_delete.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/auth/mcp_test.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" },
-    "api/auth/config.py": { "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,group_agent.py}" }
+    "api/index.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/chat.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/agent.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/webhook.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/config.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/health.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/templates.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/send_template.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/knowledge.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/wagate.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/auth/register.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/auth/login.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/auth/session.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/auth/wagate.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/auth/connect.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/auth/groq.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/auth/mcp_list.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/auth/mcp_add.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/auth/mcp_update.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/auth/mcp_delete.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/auth/mcp_test.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    },
+    "api/auth/config.py": {
+      "includeFiles": "{core.py,media.py,agent_tools.py,security.py,tool_layer.py,rag_store.py,prompt_layers.py,group_agent.py,dam_project/**,web/**,templates/**,public/**,data/**,knowledge/**}"
+    }
   },
   "headers": [
     {
       "source": "/(.*).html",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
     }
   ],
   "rewrites": [
-    { "source": "/profile", "destination": "/profile.html" },
-    { "source": "/", "destination": "/landing.html" },
-    { "source": "/app", "destination": "/app.html" },
-    { "source": "/builder", "destination": "/workflow-builder.html" },
-    { "source": "/chat", "destination": "/chat-ui.html" },
-    { "source": "/dashboard", "destination": "/dashboard.html" },
-    { "source": "/multi-mcp", "destination": "/mcp.html" },
-    { "source": "/console", "destination": "/console.html" },
-    { "source": "/console/:path*", "destination": "/console.html" },
-    { "source": "/login", "destination": "/login.html" },
-    { "source": "/register", "destination": "/login.html" },
-    { "source": "/api/send-template", "destination": "/api/send_template" },
-    { "source": "/hook/:tenant", "destination": "/api/index" },
-    { "source": "/oauth/:action", "destination": "/api/index?__orig_path=/oauth/:action" },
-    { "source": "/.well-known/oauth-protected-resource/:username/mcp", "destination": "/api/index?__orig_path=/.well-known/oauth-protected-resource/:username/mcp" },
-    { "source": "/.well-known/oauth-authorization-server", "destination": "/api/index?__orig_path=/.well-known/oauth-authorization-server" },
-    { "source": "/:username/mcp", "destination": "/api/index?__orig_path=/:username/mcp" },
-    { "source": "/:uid/webhook", "destination": "/api/webhook?uid=:uid" }
+    {
+      "source": "/",
+      "destination": "/api/index?__orig_path=/"
+    },
+    {
+      "source": "/login",
+      "destination": "/api/index?__orig_path=/login"
+    },
+    {
+      "source": "/register",
+      "destination": "/api/index?__orig_path=/register"
+    },
+    {
+      "source": "/profile",
+      "destination": "/api/index?__orig_path=/profile"
+    },
+    {
+      "source": "/app",
+      "destination": "/api/index?__orig_path=/app"
+    },
+    {
+      "source": "/builder",
+      "destination": "/api/index?__orig_path=/builder"
+    },
+    {
+      "source": "/chat",
+      "destination": "/api/index?__orig_path=/chat"
+    },
+    {
+      "source": "/dashboard",
+      "destination": "/api/index?__orig_path=/dashboard"
+    },
+    {
+      "source": "/multi-mcp",
+      "destination": "/api/index?__orig_path=/multi-mcp"
+    },
+    {
+      "source": "/console",
+      "destination": "/api/index?__orig_path=/console"
+    },
+    {
+      "source": "/console/:path*",
+      "destination": "/api/index?__orig_path=/console/:path*"
+    },
+    {
+      "source": "/landing.html",
+      "destination": "/api/index?__orig_path=/landing.html"
+    },
+    {
+      "source": "/login.html",
+      "destination": "/api/index?__orig_path=/login.html"
+    },
+    {
+      "source": "/register.html",
+      "destination": "/api/index?__orig_path=/register.html"
+    },
+    {
+      "source": "/app.html",
+      "destination": "/api/index?__orig_path=/app.html"
+    },
+    {
+      "source": "/workflow-builder.html",
+      "destination": "/api/index?__orig_path=/workflow-builder.html"
+    },
+    {
+      "source": "/chat-ui.html",
+      "destination": "/api/index?__orig_path=/chat-ui.html"
+    },
+    {
+      "source": "/dashboard.html",
+      "destination": "/api/index?__orig_path=/dashboard.html"
+    },
+    {
+      "source": "/mcp.html",
+      "destination": "/api/index?__orig_path=/mcp.html"
+    },
+    {
+      "source": "/profile.html",
+      "destination": "/api/index?__orig_path=/profile.html"
+    },
+    {
+      "source": "/console.html",
+      "destination": "/api/index?__orig_path=/console.html"
+    },
+    {
+      "source": "/api",
+      "destination": "/api/index"
+    },
+    {
+      "source": "/api/send-template",
+      "destination": "/api/send_template"
+    },
+    {
+      "source": "/hook/:tenant",
+      "destination": "/api/index?__orig_path=/hook/:tenant"
+    },
+    {
+      "source": "/oauth/:action",
+      "destination": "/api/index?__orig_path=/oauth/:action"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/:username/mcp",
+      "destination": "/api/index?__orig_path=/.well-known/oauth-protected-resource/:username/mcp"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server",
+      "destination": "/api/index?__orig_path=/.well-known/oauth-authorization-server"
+    },
+    {
+      "source": "/:username/mcp",
+      "destination": "/api/index?__orig_path=/:username/mcp"
+    },
+    {
+      "source": "/:uid/webhook",
+      "destination": "/api/webhook?uid=:uid"
+    }
   ]
 }

@@ -1,17 +1,16 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>DAM WhatsApp Agent — Smart WhatsApp Automation</title>
+{% extends "base.html" %}
+
+{% block title %}DAM WhatsApp Agent — Smart WhatsApp Automation{% endblock %}
+
+{% block extra_head %}
 <meta name="description" content="Connect WhatsApp, add your AI model and tools, then launch a smart assistant that answers, books and routes conversations — all from one simple dashboard." />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-<link rel="stylesheet" href="landing.css" />
-</head>
-<body>
+<link rel="stylesheet" href="/landing.css" />
+{% endblock %}
 
+{% block content %}
 <header class="site-header">
   <div class="container header-inner">
     <a href="/app" class="brand">
@@ -107,6 +106,4 @@
     <span>Built by Dhamotharan N · <a href="https://dhamotharan.in">dhamotharan.in</a></span>
   </div>
 </footer>
-
-</body>
-</html>
+{% endblock %}

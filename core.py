@@ -1158,9 +1158,11 @@ def _find_user(
     email: Optional[str] = None,
     username: Optional[str] = None,
 ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
-    if uid and uid in users:
+    if uid and isinstance(users.get(uid), dict):
         return uid, users[uid]
     for key, user in users.items():
+        if not isinstance(user, dict):
+            continue
         if email and str(user.get("email", "")).lower() == str(email).strip().lower():
             return key, user
         if username and str(user.get("username", "")).lower() == str(username).strip().lower():

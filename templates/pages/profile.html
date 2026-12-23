@@ -1,9 +1,8 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DAM WhatsApp Agent — Profile</title>
+{% extends "base.html" %}
+
+{% block title %}DAM WhatsApp Agent — Profile{% endblock %}
+
+{% block extra_head %}
 <style>
 :root{--bg:#f7faf9;--card:#fff;--ink:#0e1a24;--mute:#5a6a78;--line:#e3eaea;--g:#0f9d73;--g2:#0a7a59;--tint:#e9f7f1;--bad:#b42318;--sh:0 24px 50px -28px rgba(10,60,50,.45);color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#0b1210;--card:#121b18;--ink:#e8f0ec;--mute:#93a99f;--line:#22302a;--g:#2cc593;--g2:#1fa57a;--tint:#14302a;--bad:#ff8a80;--sh:none;color-scheme:dark}}
@@ -36,8 +35,9 @@ header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90
 .profile .back-home a{color:var(--mute);text-decoration:none;font-size:14px}
 .profile .back-home a:hover{color:var(--g)}
 </style>
-</head>
-<body>
+{% endblock %}
+
+{% block content %}
 <header><div class="bar">
   <a class="logo" href="/"><i>D</i>DAM WhatsApp Agent</a>
   <nav><a class="btn w" href="/">Back to Home</a></nav>
@@ -104,7 +104,9 @@ header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 90
 <div class="back-home">
   <a href="/">← Back to Home</a>
 </div>
+{% endblock %}
 
+{% block scripts %}
 <script>
 document.addEventListener('DOMContentLoaded', async function() {
   // Try to get session data
@@ -152,5 +154,4 @@ document.addEventListener('DOMContentLoaded', async function() {
   }
 });
 </script>
-</body>
-</html>
+{% endblock %}

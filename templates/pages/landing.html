@@ -1,10 +1,8 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Cache-Control" content="no-store">
-<title>DAM WhatsApp Agent</title>
+{% extends "base.html" %}
+
+{% block title %}DAM WhatsApp Agent{% endblock %}
+
+{% block extra_head %}
 <style>
 :root{--bg:#f7faf9;--card:#fff;--ink:#0e1a24;--mute:#5a6a78;--line:#e3eaea;--g:#0f9d73;--g2:#0a7a59;--tint:#e9f7f1;--bad:#b42318;--sh:0 24px 50px -28px rgba(10,60,50,.45);color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#0b1210;--card:#121b18;--ink:#e8f0ec;--mute:#93a99f;--line:#22302a;--g:#2cc593;--g2:#1fa57a;--tint:#14302a;--bad:#ff8a80;--sh:none;color-scheme:dark}}
@@ -88,8 +86,9 @@ input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--
 @keyframes dot{50%{opacity:.25}}
 @media(max-width:860px){.win .body{grid-template-columns:1fr}.side{border-left:0;border-top:1px solid var(--line);flex-direction:row;flex-wrap:wrap}.bx{flex:1;min-width:140px}.tb span{margin-left:6px}}.auth .aside{padding:30px 4vw}.auth .form{max-width:100%}.hero{grid-template-columns:1fr;padding:36px 20px}.cols,.plans,.band,.two{grid-template-columns:1fr}.cols{gap:16px}.plan,.step,.feat{padding:16px}.photo{aspect-ratio:1/1}.chat{left:12px}.aside{min-height:200px;padding:30px 6vw}.nl.hide{display:none}.cta{padding:32px 20px}}.ticks{margin:10px 0 0}.ticks li{padding:4px 0}.brand small{display:none}.hide{display:none}@media(max-width:560px){.auth{grid-template-columns:1fr}.aside{min-height:200px;padding:20px 4vw}.form{padding:32px 4vw}.two{grid-template-columns:1fr}}.hero{padding:24px 16px}.cols{gap:12px}.plan,.step,.feat{padding:12px}.photo{aspect-ratio:1}.ticks{margin:6px 0 0}.ticks li{padding:3px 0}.brand small{display:none}}.qrcode{max-width:180px}.chip{font-size:10px;padding:4px 8px}.price{font-size:24px}.plan .tg{font-size:10px;padding:2px 8px}.plan ul{margin:12px 0 12px}.plan li{font-size:12px}.lead{font-size:15px}.cta .btn{padding:10px 16px;font-size:13px}}.footer .wrap{flex-direction:column;gap:10px}.footer span{text-align:left}.footer a{margin-left:0;margin-top:8px}
 </style>
-</head>
-<body>
+{% endblock %}
+
+{% block content %}
 <header><div class="bar">
   <a class="logo" href="#"><i>D</i>DAM WhatsApp Agent</a>
   <button class="nl hide" data-go="features">Features</button><button class="nl hide" data-go="pricing">Pricing</button><a class="nl" href="#contact">Contact</a>
@@ -202,7 +201,9 @@ input,select,textarea{width:100%;font:inherit;color:var(--ink);background:var(--
   </div></div></div>
 
 <footer><div class="wrap"><span>© 2026 DAM WhatsApp Agent</span><span>Built by Dhamotharan N · dhamotharan.in</span></div></footer>
+{% endblock %}
 
+{% block scripts %}
 <script>
 /* Edit this block. Leave a contact empty to hide it. */
 const GITHUB_URL='https://github.com/Dhamotharan2107/Dam-whatsapp-agent';
@@ -267,5 +268,4 @@ $('#contactForm').onsubmit=e=>{e.preventDefault();const er=$('#cErr'),b={name:$(
   if(b.message.length<5)return er.textContent='Write a short message.';
   run($('#cGo'),er,'/api/contact',b,()=>{er.className='err ok';er.textContent='Thank you. We have your message and will reply within one working day.';$('#contactForm').reset()})};
 </script>
-</body>
-</html>
+{% endblock %}

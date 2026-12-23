@@ -1,8 +1,10 @@
 # DAM WhatsApp Group Assistant
 
-A multi-tenant SaaS that turns a WhatsApp number into a company-aware group
-assistant, and exposes each user's tools to ChatGPT / Claude through one
-personal MCP link.
+A Django (WSGI) multi-tenant SaaS that turns a WhatsApp number into a
+company-aware group assistant, and exposes each user's tools to ChatGPT /
+Claude through one personal MCP link. The existing business logic lives in
+`core.py` / `group_agent.py`; Django provides the project shell, URL routing,
+request handling and page/static serving through `dam_project/` and `web/`.
 
 ```
 WhatsApp group
@@ -27,7 +29,46 @@ ChatGPT / Claude ──OAuth 2.1 + PKCE──▶ /<username>/mcp (Streamable HTT
 
 The older single-agent workflow builder, chat demo and `/api/webhook` routes
 are still present for backwards compatibility. The product UI is now
-**`/console`** (`public/console.html`).
+**`/console`** (`templates/pages/console.html`).
+
+## Django layout
+
+```
+manage.py                     Django management entry point
+dam_project/settings.py       project settings (env-driven, public/ static root)
+dam_project/urls.py           page + /api/* + /hook/* + /oauth/* + MCP routes
+dam_project/wsgi.py           WSGI application
+web/views.py                  page/static views + bridge to core.route()
+templates/base.html           shared HTML document/base template
+templates/pages/*.html        one template per page, each extending base.html
+api/index.py                  Vercel WSGI entry exposing the Django app
+api/**/*.py                   direct Vercel API entries exposing the same app
+dev_server.py                 local Django runserver wrapper
+core.py, group_agent.py       existing business logic/routers (unchanged API)
+public/                       shared CSS/JS assets
+```
+
+Django routes:
+
+- pages: `/`, `/login`, `/register`, `/profile`, `/app`, `/builder`, `/chat`,
+  `/dashboard`, `/multi-mcp`, `/console`, `/console/<path>`
+- page templates: `landing`, `login`, `register`, `profile`, `console`, `app`,
+  `workflow-builder`, `chat-ui`, `dashboard`, `mcp` — each is a separate file
+  under `templates/pages/` extending `templates/base.html`.
+- legacy direct page URLs (`/landing.html`, `/console.html`, etc.) also render
+  the matching Django template.
+- APIs and callbacks: `/api/*`, `/hook/*`, `/oauth/*`, `/.well-known/*`,
+  `/uidXXXX/webhook`, `/<username>/mcp`
+- static assets: CSS/JS from `public/` (for example `/auth.css`,
+  `/landing.css`, `/auth.js`), with unknown paths returning a JSON 404 like the
+  old router.
+
+`web.views.api_bridge` forwards API/webhook/MCP/OAuth requests to
+`core.route(...)`, so authentication, tenant state, RAG knowledge, webhook
+signatures and MCP/OAuth behaviour remain in the existing modules. Page routes
+use Django templates through `web.views.page`; asset URLs in templates are
+root-absolute (`/auth.css`, `/auth.js`, `/landing.css`) so refreshing nested
+routes like `/console/knowledge` still loads them correctly.
 
 ---
 
@@ -56,14 +97,21 @@ are still present for backwards compatibility. The product UI is now
 3. **Run locally or deploy**
 
    ```bash
-   PORT=3000 python3 dev_server.py          # http://localhost:3000/console
+   python3 manage.py runserver 0.0.0.0:3000   # http://localhost:3000/console
+   # or, using the convenience wrapper (reads PORT, default 3000):
+   PORT=3000 python3 dev_server.py
    # deploy:
    npx vercel --prod
    ```
 
-   On Vercel add the same environment variables in Project Settings. Static
-   files come from `public/`; `api/index.py` forwards `/api/*`, `/hook/*`,
-   `/oauth/*`, `/.well-known/*` and `/<username>/mcp` to the Python router.
+   On Vercel add the same environment variables in Project Settings. The
+   Django WSGI application is exposed by `api/index.py` (and the direct
+   `api/**/*.py` entry points). `vercel.json` forwards all page URLs
+   (including `/console/<path>` and legacy `.html` URLs) to Django, which
+   renders the templates in `templates/pages/`; `/api/*`, `/hook/*`,
+   `/oauth/*`, `/.well-known/*` and `/<username>/mcp` are handled by the same
+   Django function. Public CSS/JS assets are served from `public/`; packaged
+   data/config/knowledge files come from the project root.
 
 4. **Sign in and connect WhatsApp + AI**
 
@@ -240,6 +288,11 @@ pages remain for the original single-user demo and test suite.
 | --- | --- | --- |
 | `DATABASE_URL` | production | Postgres connection string for users, tenant state, dedupe and OAuth state. Without it state is in-memory (lost on restart). `POSTGRES_URL` and `AIVEN_DATABASE_URL` are also accepted. |
 | `APP_SECRET_KEY` | production | Secret used to derive the Fernet key encrypting tenant secrets. `SECRET_KEY` is accepted as a fallback; never run production with the default. |
+| `DJANGO_SECRET_KEY` | recommended | Django signing key. Falls back to `APP_SECRET_KEY`, then a local-only default. |
+| `DJANGO_DEBUG` | no | Set to `1`/`true` to enable Django debug pages locally. Off by default. |
+| `DJANGO_ALLOWED_HOSTS` | no | Comma-separated host allow-list. Defaults to `*` so existing Vercel/custom domains keep working. |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | no | Comma-separated origins if additional origin checks are needed. API views are CSRF-exempt because they use header/body auth tokens. |
+| `DJANGO_LOG_LEVEL` | no | Django logger level (default `INFO`). |
 | `PUBLIC_BASE_URL` | production | Public origin used to build webhook, MCP and OAuth URLs. Defaults to the old Vercel demo URL if unset. |
 | `NVIDIA_API_KEY` | optional | Server-wide default NVIDIA key; a tenant key saved in the console takes priority. |
 | `NVIDIA_MODEL` | no | Group agent model; default `nvidia/nemotron-3.5-lightning-30b-a3b`. |
@@ -262,7 +315,8 @@ pages remain for the original single-user demo and test suite.
 python3 -m unittest discover -s tests
 ```
 
-The suite covers tenant isolation, encryption at rest, SSRF blocking, REST/MCP
+The suite covers Django page/static routes and API bridging (`tests/test_django.py`),
+tenant isolation, encryption at rest, SSRF blocking, REST/MCP
 tool conversion, the bounded NVIDIA loop with confirmation gating, group
 trigger rules/context/rate limits, private-chat allow-list behaviour
 (authorized/unknown/unresolved LID senders, `limitGroups`, tenant isolation,

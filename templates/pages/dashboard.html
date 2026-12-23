@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}DAM WhatsApp Agent{% endblock %}
+
+{% block extra_head %}
+<meta http-equiv="refresh" content="0; url=/console">
+
+<script>location.replace('/console');</script>
+{% endblock %}
+
+{% block content %}
+<p>Redirecting to the new console… <a href="/console">Open console</a></p>
+{% endblock %}

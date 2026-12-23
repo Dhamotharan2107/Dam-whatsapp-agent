@@ -248,7 +248,7 @@ def _find_user_any(users: Dict[str, Any], ident: str) -> Tuple[Optional[str], Op
     if user:
         return key, user
     for uid, rec in users.items():
-        if str(rec.get("mcpSlug") or "").lower() == ident.lower():
+        if isinstance(rec, dict) and str(rec.get("mcpSlug") or "").lower() == ident.lower():
             return uid, rec
     return None, None
 
@@ -3809,22 +3809,18 @@ def handle_route(method: str, path: str, query: Dict[str, List[str]], body: byte
     parts = [p for p in clean.split("/") if p]
     method = (method or "GET").upper()
 
-    pages = {
-        "/": "landing.html",
-        "/app": "app.html",
-        "/console": "console.html",
-        "/login": "login.html",
-        "/register": "login.html",
-    }
-    if clean in pages:
-        if method != "GET":
+    # Page routes are rendered from the shared Django base.html + per-page
+    # templates. Lazy import keeps core.route usable without Django at import.
+    from web import views as web_views
+
+    template = web_views.page_template_for_path(clean)
+    if template:
+        if method not in ("GET", "HEAD"):
             return _json_response(405, {"error": "method_not_allowed"})
-        filename = pages[clean]
-        page_path = os.path.join(os.path.dirname(os.path.abspath(core.__file__)), "public", filename)
         try:
-            with open(page_path, encoding="utf-8") as handle:
-                markup = handle.read()
-        except Exception:
+            markup = web_views.render_page_html(template)
+        except Exception as exc:
+            print("Page template render error:", str(exc)[:180])
             return _json_response(404, {"error": "page not found"})
         return _html_response(200, markup)
 
