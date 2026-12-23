@@ -2629,6 +2629,7 @@ def _state_payload(uid: str, user: Dict[str, Any], tenant: Dict[str, Any], heade
             "wagateUrl": wa.get("wagateUrl") or "",
             "deviceId": wa.get("deviceId") or "",
             "hasToken": security.has_secret(wa.get("wagateToken")),
+            "hasWebhookSecret": security.has_secret(wa.get("webhookSecret")),
             "webhookUrl": f"{base}/hook/{uid}",
         },
         "groups": [
@@ -2800,6 +2801,9 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         wa["connected"] = True
         if isinstance(token_override, str) and token_override.strip():
             wa["wagateToken"] = security.encrypt_secret(token_override.strip())
+        secret_override = payload.get("webhookSecret")
+        if isinstance(secret_override, str) and secret_override.strip():
+            wa["webhookSecret"] = security.encrypt_secret(secret_override.strip()[:500])
         # Try to remember the bot's own number for mention matching.
         for dev in result.get("devices") or []:
             if isinstance(dev, dict) and str(dev.get("id") or "") == wa["deviceId"]:

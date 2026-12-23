@@ -681,6 +681,36 @@ class WebhookTests(TenantBase):
                                  headers={"WAGate-Signature": f"t={ts},v1={digest}"})
         self.assertEqual(status, 200)
 
+    def test_whatsapp_webhook_secret_saved_encrypted_and_verifies_x_signature(self):
+        self.configure_ready_tenant()
+        with mock.patch.object(core, "_wagate_test", return_value={
+            "ok": True, "deviceId": "dev1", "devices": [{"id": "dev1", "phone": "919000000001"}],
+        }):
+            status, _, data = self.call("POST", "/api/tenant/whatsapp", {
+                "wagateUrl": "https://wagate.test/v1",
+                "deviceId": "dev1",
+                "webhookSecret": "whsec_tenant_a",
+            }, headers=self.headers_a)
+        self.assertEqual(status, 200, data)
+        tenant = group_agent.get_tenant("uidA")
+        stored = tenant["whatsapp"]["webhookSecret"]
+        self.assertTrue(stored.startswith("enc:"))
+        self.assertNotIn("whsec_tenant_a", stored)
+        self.assertEqual(security.decrypt_secret(stored), "whsec_tenant_a")
+
+        status, _, state = self.call("GET", "/api/tenant/state", headers=self.headers_a)
+        self.assertEqual(status, 200)
+        self.assertTrue(state["whatsapp"]["hasWebhookSecret"])
+        self.assertNotIn("whsec_tenant_a", json.dumps(state))
+
+        body = json.dumps({"from": "919888888888", "message": "hello", "message_id": "sig1"}).encode()
+        digest = hmac.new(b"whsec_tenant_a", body, hashlib.sha256).hexdigest()
+        status, _, _ = self.call("POST", "/hook/uidA", raw=body, headers={"X-Signature": "bad"})
+        self.assertEqual(status, 401)
+        status, _, _ = self.call("POST", "/hook/uidA", raw=body,
+                                 headers={"X-Signature": digest})
+        self.assertNotEqual(status, 401)
+
     def test_rate_limit_replies_once_with_notice(self):
         tenant = self.configure_ready_tenant()
         tenant["model"]["perPerson"] = 1

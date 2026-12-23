@@ -336,6 +336,8 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
   <div class="grid"><div class="card"><h2>WhatsApp (WaGate)</h2>
     <div class="two"><div><label for="wUrl">WaGate URL</label><input id="wUrl" placeholder="https://wagate.opendrap.website/v1"></div><div><label for="wDev">Device ID</label><input id="wDev"></div></div>
     <label for="wTok">WaGate token</label><input id="wTok" type="password" autocomplete="off">
+    <label for="wSecret" style="margin-top:12px">Webhook secret</label><input id="wSecret" type="password" autocomplete="off">
+    <p class="prompt-help">WaGate sends an <b>X-Signature</b> header on every webhook request: HMAC-SHA256 of the raw body using this secret. Paste the secret from WaGate so requests are verified before the assistant trusts them.</p>
     <button class="btn p" id="saveWa" style="margin-top:18px">Save and check connection</button> <span id="waStatus" class="tag n"></span></div>
   <div class="card"><h2>Groups</h2><p class="sub">The assistant answers only in groups you switch on, when someone tags the number or replies to it.</p><div id="groups"></div><button class="btn s" id="refGroups" style="margin-top:12px">Refresh groups</button></div></div>
   <div class="card"><h2>Private chats</h2>
@@ -478,7 +480,7 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
 <script>
 const API='/api/tenant',authHeaders=()=>{try{const s=JSON.parse(localStorage.getItem('wa-auth-v2')||'null');if(s&&s.uid&&s.token){const h={'X-User-Id':s.uid,'X-Session-Token':s.token};try{h['X-User-Session']=encodeURIComponent(JSON.stringify(s))}catch(e){}return h}}catch(e){}return {}};
 let S={brand:'DAM WhatsApp Agent',account:{name:'there',uid:'uid0000',email:'',phone:''},allowStdio:false,
- whatsapp:{connected:false,wagateUrl:'',deviceId:'',hasToken:false,webhookUrl:'https://your-app.vercel.app/uid0000/webhook'},
+ whatsapp:{connected:false,wagateUrl:'',deviceId:'',hasToken:false,hasWebhookSecret:false,webhookUrl:'https://your-app.vercel.app/uid0000/webhook'},
  groups:[{id:'1@g.us',name:'Management',enabled:false},{id:'2@g.us',name:'Collections',enabled:false}],tools:[],stats:{},activity:[],
  privateChat:{enabled:false,limitGroups:false,numbers:[]},mcpLink:{url:'https://your-app.vercel.app/yourname/mcp',clients:[],wa:{enabled:true,groups:[],direct:false}},
  model:{hasKey:false,model:'nvidia/nemotron-3.5-lightning-30b-a3b',prompt:'',confirm:'ask',perPerson:20,perGroup:60}};
@@ -555,7 +557,7 @@ function render(){
   $('#stats').innerHTML=[[W.connected?'On':'Off','WaGate'],[M.hasKey?'Ready':'Off','AI model'],[on.length,'MCP servers']].map(x=>`<div class="stat"><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
   const row=t=>`<div class="item"><div><b>${esc(t.name)}</b> <span class="tag n">${esc((t.transport||t.type||'').toUpperCase())}</span><small>${esc(t.url||t.command||'')}</small></div><span class="tag ${t.status==='ok'?'':'bad'}">${t.status==='ok'?esc(t.toolCount)+' tools':esc(t.status||'untested')}</span></div>`;
   $('#dashSrv').innerHTML=S.tools.length?S.tools.map(row).join(''):'<p class="sub" style="margin:8px 0 0">No MCP servers connected yet.</p>';
-  $('#log').innerHTML=S.activity.length?S.activity.map(a=>`<div class="item"><div><b>${esc(a.who||'Team member')}</b> in ${esc(a.group||'group')}<small>${esc(a.question)}</small></div><span class="tag n">${esc((a.tools||[]).join(', ')||'no tools')}</span></div>`).join(''):'<p class="sub" style="margin:8px 0 0">Questions from your groups appear here.</p>';
+  $('#log').innerHTML=S.activity.length?S.activity.slice(0,5).map(a=>`<div class="item"><div><b>${esc(a.who||'Team member')}</b> in ${esc(a.group||'group')}<small>${esc(a.question)}</small></div><span class="tag n">${esc((a.tools||[]).join(', ')||'no tools')}</span></div>`).join(''):'<p class="sub" style="margin:8px 0 0">Questions from your groups appear here.</p>';
   $('#mStats').innerHTML=[[S.tools.length,'Total MCP servers'],[S.tools.filter(t=>['http','sse'].includes(t.transport||'http')&&t.type!=='rest').length,'HTTP / SSE connections'],[S.tools.filter(t=>t.auth&&t.auth!=='none').length,'Authenticated servers']].map((x,i)=>`<div class="stat"><b style="${i?'color:var(--ink)':''}">${x[0]}</b><span>${x[1]}</span></div>`).join('');
   $('#toolList').innerHTML=S.tools.length?S.tools.map((t,i)=>`<div class="item"><div><b>${esc(t.name)}</b> <span class="tag n">${esc((t.transport||t.type||'').toUpperCase())}</span> <span class="tag ${t.status==='ok'?'':'bad'}">${t.status==='ok'?esc(t.toolCount)+' tools':esc(t.status||'untested')}</span><small>${esc(t.url||t.command||'')}</small></div>
     <label class="sw"><input type="checkbox" data-on="${i}" ${t.enabled?'checked':''}> On</label><label class="sw"><input type="checkbox" data-l="${i}" ${t.inLink?'checked':''}> In my link</label>
@@ -566,7 +568,7 @@ function render(){
   $('#lSrv').innerHTML=inc.length?inc.map(t=>`<div class="item"><div><b>${esc(t.name)}</b> <span class="tag n">${esc((t.transport||t.type||'').toUpperCase())}</span><small>${esc(t.toolCount)} tools</small></div></div>`).join(''):'<p class="sub">Switch on "In my link" for a server on the Multi-MCP page.</p>';
   $('#lGroups').innerHTML=S.groups.length?S.groups.map(g=>`<label class="sw" style="margin:6px 0"><input type="checkbox" data-s="${esc(g.id)}" ${L.wa.groups.includes(g.id)?'checked':''}> ${esc(g.name)}</label>`).join(''):'<p class="sub">Link WhatsApp to see your groups.</p>';
   $('#lClients').innerHTML=L.clients.length?L.clients.map(c=>`<div class="item"><div><b>${esc(c.name)}</b><small>Last used ${esc(c.lastUsed)}</small></div><button class="btn s" data-rv="${esc(c.id)}">Disconnect</button></div>`).join(''):empty('Nothing connected yet.','Add your link in ChatGPT or Claude and it will appear here.');
-  $('#wUrl').value=W.wagateUrl||'';$('#wDev').value=W.deviceId||'';$('#wTok').placeholder=W.hasToken?'Saved. Type to replace.':'';
+  $('#wUrl').value=W.wagateUrl||'';$('#wDev').value=W.deviceId||'';$('#wTok').placeholder=W.hasToken?'Saved. Type to replace.':'';$('#wSecret').placeholder=W.hasWebhookSecret?'Saved. Type to replace.':'whsec_...';
   const ws=$('#waStatus');ws.textContent=W.connected?'Connected':'Not connected';ws.className='tag '+(W.connected?'':'n');
   const allSrc=(S.tools||[]).map(t=>t.id);
   $('#groups').innerHTML=S.groups.length?S.groups.map((g,i)=>`<div class="item"><div><b>${esc(g.name)}</b><small>${esc(g.id)}</small></div><label class="sw"><input type="checkbox" data-g="${i}" ${g.enabled?'checked':''}> Answer here</label><div style="margin-top:8px"><label style="font-size:12px">Allowed sources (comma-separated, or * for all)</label><input style="width:220px;padding:4px 8px;font-size:12px" data-gsrc="${i}" value="${esc((g.sources||[]).join(', '))}" placeholder="tool_ads, tool_crm or *"></div></div>`).join(''):empty('No groups yet.','Link your number, then refresh.');
@@ -660,8 +662,8 @@ $('#addTool').onclick=async()=>{
     if(demo||/fetch|Load failed|Network/i.test(e.message)){demo=true;S.tools.push({id:'t'+Date.now(),type:b.type,transport:tr,auth:b.auth,name:b.name,url:b.url,enabled:true,inLink:true,status:'ok',toolCount:tr==='rest'?b.endpoints.length:3});render();return}
     toast(e.message);const m=$('#toolMsg');if(m)m.textContent=e.message;
   }};
-$('#saveWa').onclick=async()=>{const b={wagateUrl:$('#wUrl').value.trim(),deviceId:$('#wDev').value.trim()};if($('#wTok').value)b.wagateToken=$('#wTok').value;
-  const r=await act('/whatsapp',b,()=>Object.assign(S.whatsapp,{...b,hasToken:!!b.wagateToken||S.whatsapp.hasToken,connected:true}));if(r){$('#wTok').value='';toast('WhatsApp saved')}};
+$('#saveWa').onclick=async()=>{const b={wagateUrl:$('#wUrl').value.trim(),deviceId:$('#wDev').value.trim()};if($('#wTok').value)b.wagateToken=$('#wTok').value;if($('#wSecret').value)b.webhookSecret=$('#wSecret').value;
+  const r=await act('/whatsapp',b,()=>Object.assign(S.whatsapp,{...b,hasToken:!!b.wagateToken||S.whatsapp.hasToken,hasWebhookSecret:!!b.webhookSecret||S.whatsapp.hasWebhookSecret,connected:true}));if(r){$('#wTok').value='';$('#wSecret').value='';toast('WhatsApp saved')}};
 $('#saveModel').onclick=async()=>{const b={model:$('#mModel').value,confirm:$('#mConf').value,prompt:$('#mPrompt').value,perPerson:+$('#mPer').value,perGroup:+$('#mGrp').value};if($('#mKey').value)b.apiKey=$('#mKey').value;
   const r=await act('/model',b,()=>Object.assign(S.model,{...b,hasKey:!!b.apiKey||S.model.hasKey}));if(r){$('#mKey').value='';toast('Model settings saved')}};
 $('#saveProfile').onclick=async()=>{
