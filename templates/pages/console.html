@@ -321,10 +321,11 @@ async function syncLocalKb(){
 }
 const $=s=>document.querySelector(s),esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),2200)};
+const expire=()=>{try{localStorage.removeItem('wa-auth-v2')}catch(e){};location.replace('/login')};
 async function api(p,b){const r=await fetch(API+p,{method:b?'POST':'GET',headers:{'Content-Type':'application/json',...authHeaders()},body:b?JSON.stringify(b):undefined});
   const data=await r.json().catch(()=>({}));
-  if(!r.ok){const e=new Error(data.error||'Request failed ('+r.status+')');Object.assign(e,data);throw e}return data}
-async function load(){try{const st=await api('/state');if(!st||!st.account||!Array.isArray(st.tools)||!st.whatsapp||!st.model)throw new Error('Unexpected state response');S=st;demo=false}catch(e){demo=true}
+  if(!r.ok){const e=new Error(data.error||'Request failed ('+r.status+')');Object.assign(e,data);e.status=r.status;if(r.status===401)expire();throw e}return data}
+async function load(){try{const st=await api('/state');if(!st||!st.account||!Array.isArray(st.tools)||!st.whatsapp||!st.model)throw new Error('Unexpected state response');S=st;demo=false}catch(e){if(e&&e.status===401)return;demo=true}
   const server=Array.isArray(S.chatHistory)?S.chatHistory:[];
   if(server.length)CHAT=server;else if(!CHAT.length)CHAT=loadLocalChat();
   saveLocalChat();render();syncLocalKb()}
