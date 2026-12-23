@@ -249,7 +249,7 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
 <header>
   <div class="logo"><i>D</i><span id="brand">DAM WhatsApp Agent</span></div>
   <nav aria-label="Pages">
-    <button data-p="dash" class="on">Dashboard</button><button data-p="profile">Business profile</button><button data-p="knowledge">Knowledge</button><button data-p="mcp">Multi-MCP</button><button data-p="link">My MCP link</button><button data-p="chat">Chat</button>
+    <button data-p="dash" class="on">Dashboard</button><button data-p="profile">Business profile</button><button data-p="knowledge">Knowledge</button><button data-p="gmail">Gmail</button><button data-p="mcp">Multi-MCP</button><button data-p="link">My MCP link</button><button data-p="chat">Chat</button>
   </nav>
   <button class="pill hide" data-p="set">Settings</button><a class="pill header-logout" id="logout" href="/console" style="text-decoration:none">Logout</a>
   <button class="avatar-btn" id="avatarBtn" type="button" data-more aria-label="Open menu" aria-expanded="false"><span id="avatarInit">D</span></button>
@@ -366,6 +366,39 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
     <button class="btn p" id="saveModel" style="margin-top:18px">Save model settings</button></div>
 </section>
 
+<section id="gmail">
+  <div class="eyebrow">Email</div><h1>Gmail</h1>
+  <p class="sub">Connect your Google account to search, read, send and reply with email tools in the WhatsApp assistant and your MCP link. Tokens are stored encrypted in PostgreSQL and never shown in the browser.</p>
+  <div class="grid">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center"><h2>Connection</h2><span id="gmailState" class="tag n">Checking</span></div>
+      <div id="gmailStatus" style="margin-top:12px"></div>
+      <button class="btn p" id="gmailConnect" style="margin-top:14px">Connect Gmail</button>
+      <p class="sub" id="gmailMsg" style="margin:10px 0 0;font-size:13px"></p>
+      <label>Connected accounts</label>
+      <div id="gmailAccounts"></div>
+    </div>
+    <div class="card">
+      <h2>Google OAuth credentials</h2>
+      <p class="sub" style="margin:0 0 12px;font-size:13px">Stored encrypted in your database. Never exposed to the browser after saving.</p>
+      <label for="gClientId">Google Client ID</label>
+      <input id="gClientId" placeholder="888...apps.googleusercontent.com">
+      <label for="gClientSecret" style="margin-top:12px">Google Client Secret</label>
+      <input id="gClientSecret" type="password" placeholder="GOCSPX-...">
+      <button class="btn p" id="saveGoogleCreds" style="margin-top:14px">Save Google credentials</button>
+      <p class="sub" id="gCredsMsg" style="margin:10px 0 0;font-size:13px"></p>
+    </div>
+    <div class="card">
+      <h2>Permissions</h2>
+      <label class="sw" style="margin-top:4px"><input type="checkbox" id="gmailEnabled"> Enable Gmail tools for the WhatsApp assistant and MCP link</label>
+      <label style="margin-top:16px">Available agents</label>
+      <div id="gmailAgents" style="display:flex;gap:16px;flex-wrap:wrap"></div>
+      <p class="sub" style="margin:12px 0 0;font-size:13px">Read tools are always safe. <b>send_email</b> and <b>reply_email</b> require MCP link write access or an explicit WhatsApp confirmation.</p>
+      <p class="sub" style="margin-top:12px;font-size:13px">Google scopes: <code>gmail.readonly</code>, <code>gmail.send</code>, <code>openid</code>, <code>email</code>, <code>profile</code>.</p>
+    </div>
+  </div>
+</section>
+
 <section id="profile">
   <div class="eyebrow">Company</div><h1>Business profile</h1>
   <p class="sub">Tell the assistant about your company so it picks the right tools and speaks your language.</p>
@@ -459,6 +492,10 @@ body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{displ
   <div class="more-handle"></div>
   <div class="more-head"><b>More</b><button type="button" class="more-close" id="moreClose" aria-label="Close">✕</button></div>
   <div class="more-list">
+    <button type="button" class="more-item" data-p="gmail">
+      <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg></span>
+      <span><b>Gmail</b><small>Connect and manage email tools</small></span>
+    </button>
     <button type="button" class="more-item" data-p="profile">
       <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>
       <span><b>Business profile</b><small>Company details, tone and glossary</small></span>
@@ -578,7 +615,21 @@ function render(){
   const P=S.privateChat;$('#pOn').checked=P.enabled;$('#pGrp').checked=P.limitGroups;
   $('#nums').innerHTML=P.numbers.length?P.numbers.map(n=>`<div class="item"><div><b>${esc(n.name||'Allowed number')}</b><small>+${esc(n.number)}</small></div><div style="margin-top:6px"><label style="font-size:12px">Allowed sources (comma-separated, or * for all)</label><input style="width:220px;padding:4px 8px;font-size:12px" data-nsrc="${esc(n.number)}" value="${esc((n.sources||[]).join(', '))}" placeholder="tool_crm or *"></div><button class="btn s" data-rn="${esc(n.number)}">Remove</button></div>`).join(''):empty('No allowed numbers — everyone is allowed.','Add a number above to restrict private chat replies to only that person.');
   $('#cmdNote').textContent=S.allowStdio?'Runs on the server.':'Local commands run on the server, so they are off for hosted accounts.';
-  renderProfile();renderKnowledge();renderChat();
+  renderProfile();renderKnowledge();renderChat();renderGmail();
+}
+function renderGmail(){
+  const G=S.gmail||{enabled:false,accounts:[],agents:['recruiter','freelance'],configured:false};
+  const state=$('#gmailState'),msg=$('#gmailMsg'),connect=$('#gmailConnect');
+  if(state) state.textContent=G.configured?'Credentials configured':'Google credentials missing';
+  if(state) state.className='tag '+(G.configured?'ok':'bad');
+  if(connect) connect.disabled=!G.configured;
+  if(msg) msg.textContent=G.configured?'':'Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel environment variables, redeploy, then reconnect.';
+  const box=$('#gmailStatus');
+  if(box) box.innerHTML=G.configured
+    ? `<div class="item"><div><b>${G.enabled?'Gmail tools enabled':'Gmail tools disabled'}</b><small>${G.accounts.length?G.accounts.length+' account(s) connected':'No account connected yet'}</small></div><span class="tag ${G.enabled?'ok':'n'}">${G.enabled?'On':'Off'}</span></div>`
+    : '<div class="empty"><b>Google OAuth not configured</b>Add the environment variables and redeploy to enable Gmail.</div>';
+  $('#gmailAccounts').innerHTML=G.accounts.length?G.accounts.map(a=>`<div class="item"><div><b>${esc(a.email)}</b><small>${a.isDefault?'Default account · ':''}${new Date(Number(a.connectedAt||0)*1000).toLocaleDateString()} connected</small></div><button class="btn s" data-gdefault="${esc(a.accountKey)}">${a.isDefault?'Default':'Make default'}</button><button class="btn s" data-gdisc="${esc(a.accountKey)}">Disconnect</button></div>`).join(''):'<div class="empty"><b>No Gmail account</b>Connect your Google account to enable email tools.</div>';
+  $('#gmailAgents').innerHTML=['recruiter','freelance'].map(a=>`<label class="sw"><input type="checkbox" data-gagent="${a}" ${(G.agents||[]).includes(a)?'checked':''}> ${a==='recruiter'?'Recruiter':'Freelance'}</label>`).join('');
 }
 function renderChat(){
   const box=$('#chatLog');if(!box)return;
@@ -651,6 +702,18 @@ $('#copyLink').onclick=()=>{navigator.clipboard?.writeText($('#lUrl').value);toa
 $('#testLink').onclick=async()=>{$('#lTest').textContent='Testing...';try{const r=await api('/link/test',{});$('#lTest').textContent=r.toolCount+' tools found: '+r.tools.slice(0,4).join(', ')+(r.tools.length>4?'...':'')}catch(e){$('#lTest').textContent=demo?'Preview mode: connect the server to test.':e.message}};
 $('#refresh').onclick=()=>load();$('#refGroups').onclick=async()=>{await act('/groups/refresh',{});toast('Groups refreshed')};
 $('#testWaMsg').onclick=async()=>{if(!S.whatsapp.connected){toast('WaGate not connected');return};const number=prompt('Enter phone number with country code (e.g. +91 98765 43210)','');if(!number)return;toast('Sending test message…');try{const r=await api('/ask',{text:'hi', number});toast(r.answer||r.error||'ok');}catch(e){toast(e.message||'unknown error')}};
+$('#gmailConnect').onclick=async()=>{try{const r=await api('/google/gmail/start',{});if(r&&r.authUrl){window.open(r.authUrl,'_blank','noopener')}else{toast((r&&r.error)||'Could not start Gmail sign-in')}}catch(e){toast(e.message)}};
+$('#saveGoogleCreds').onclick=async()=>{const id=$('#gClientId').value.trim(),secret=$('#gClientSecret').value.trim();if(!id||!secret){toast('Both client ID and secret are required');return}try{const r=await api('/google/oauth',{client_id:id,client_secret:secret});if(r&&r.ok){$('#gCredsMsg').textContent='Saved securely. You can now connect Gmail.';$('#gClientId').value='';$('#gClientSecret').value='';await load()}else toast((r&&r.error)||'Could not save credentials')}catch(e){toast(e.message)}};
+document.addEventListener('click',e=>{
+  const gd=e.target.closest('[data-gdefault]');
+  if(gd)return act('/google/gmail/default',{account:gd.dataset.gdefault},()=>load());
+  const gr=e.target.closest('[data-gdisc]');
+  if(gr){if(confirm('Disconnect this Gmail account? The refresh token will be revoked at Google.'))return act('/google/gmail/disconnect',{account:gr.dataset.gdisc},()=>load())}
+});
+document.addEventListener('change',e=>{
+  if(e.target.id==='gmailEnabled')return act('/google/gmail/settings',{enabled:e.target.checked},()=>{S.gmail.enabled=e.target.checked;renderGmail()});
+  if(e.target.dataset.gagent){const agents=[...document.querySelectorAll('[data-gagent]:checked')].map(x=>x.dataset.gagent);return act('/google/gmail/settings',{agents},()=>{S.gmail.agents=agents;renderGmail()})}
+});
 $('#clr').onclick=()=>{$('#tName').value=$('#tUrl').value=$('#tTok').value=$('#tCmd').value='';$('#tAuth').value='none';form()};
 $('#addTool').onclick=async()=>{
   const tr=$('#tTr').value,b={type:tr==='rest'?'rest':'mcp',transport:tr,name:$('#tName').value.trim(),url:$('#tUrl').value.trim(),command:$('#tCmd').value.trim(),auth:$('#tAuth').value,authValue:$('#tTok').value,readOnly:$('#tRead').checked};
@@ -759,6 +822,7 @@ $('#chatClear').onclick=async()=>{
   if(demo)return toast('New chat started');
   try{await api('/chat/clear',{});toast('New chat started')}catch(e){toast(e.message)}
 };
-form();load();const path=(location.pathname||'/').replace(/\/+$/, '');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',profile:'profile',knowledge:'knowledge',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page],false);window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2],false);});
+form();load();const path=(location.pathname||'/').replace(/\/+$/, '');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',profile:'profile',knowledge:'knowledge',gmail:'gmail',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page],false);
+const gq=new URLSearchParams(location.search);if(gq.get('status')){show('gmail',false);history.replaceState(null,'',location.pathname);if(gq.get('status')==='connected')toast('Gmail connected: '+(gq.get('account')||'account'));else toast('Gmail: '+(gq.get('message')||'not connected'))}window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2],false);});
 </script>
 {% endblock %}

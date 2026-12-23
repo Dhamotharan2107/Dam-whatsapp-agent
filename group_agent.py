@@ -22,8 +22,11 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, quote, unquote, urlencode, urljoin, urlparse
 import datetime as _dt
+import logging
 
 import core
+import gmail
+import gmail_store
 import security
 import tool_layer
 import prompt_layers
@@ -233,6 +236,7 @@ def default_tenant(uid: str) -> Dict[str, Any]:
             "allowWrites": False,
         },
         "oauth": {"tokens": [], "clients": []},
+        "gmail": {"enabled": False, "agents": ["recruiter", "freelance"]},
         "audit": [],
         "payloadPreviews": [],
     }
@@ -1412,6 +1416,11 @@ def tenant_enabled_tools(tenant: Dict[str, Any], include_all_in_link: bool = Fal
 
 
 def execute_internal_tool(tenant: Dict[str, Any], descriptor: Dict[str, Any], args: Dict[str, Any]) -> Dict[str, Any]:
+    kind = str(descriptor.get("kind") or "mcp")
+    if kind == "gmail":
+        return gmail.execute_gmail_tool(
+            tenant, str(descriptor.get("rawName") or descriptor.get("name") or ""), args or {},
+        )
     conn = _find_tool(tenant, str(descriptor.get("sourceId") or ""))
     if not conn or not conn.get("enabled"):
         return {"ok": False, "text": "Tool source is disabled or no longer exists"}
@@ -1578,17 +1587,57 @@ def _tool_descriptor_from_conn(tenant: Dict[str, Any], conn: Dict[str, Any],
             yield desc
 
 
-def _builtin_tools(tenant: Dict[str, Any], group_id: Optional[str], number: Optional[str]) -> List[Dict[str, Any]]:
+def _builtin_tools(tenant: Dict[str, Any], group_id: Optional[str], number: Optional[str],
+                   agent_id: Optional[str] = None) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     calc = dict(_CALCULATE_TOOL)
     calc["note"] = "Built-in arithmetic. Use for cost per lead, totals, averages."
     out.append(calc)
+    if _gmail_enabled_for_agent(tenant, agent_id):
+        for definition in gmail.gmail_tool_definitions():
+            out.append({
+                "name": str(definition.get("name") or ""),
+                "description": str(definition.get("description") or ""),
+                "inputSchema": definition.get("inputSchema") or {"type": "object", "properties": {}},
+                "readOnly": bool(definition.get("readOnly")),
+                "sourceId": "__gmail__",
+                "sourceName": "Gmail",
+                "kind": "gmail",
+                "raw": definition,
+                "rawName": str(definition.get("rawName") or definition.get("name") or ""),
+                "note": "Built-in Gmail tool for the connected account(s).",
+            })
     return out
 
 
+def _gmail_enabled_for_agent(tenant: Dict[str, Any], agent_id: Optional[str]) -> bool:
+    cfg = tenant.get("gmail") or {}
+    if not cfg.get("enabled"):
+        return False
+    agents = [str(a) for a in (cfg.get("agents") or ["recruiter", "freelance"])]
+    if agent_id is not None and agent_id not in agents:
+        return False
+    if gmail_store is None:
+        return False
+    uid = str(tenant.get("uid") or "")
+    if not uid:
+        return False
+    try:
+        return bool(gmail_store.list_accounts(uid))
+    except Exception:
+        return False
+
+
+def _descriptor_allowed_for_agent(tenant: Dict[str, Any], desc: Dict[str, Any],
+                                  agent_id: Optional[str]) -> bool:
+    if str(desc.get("sourceId") or "") != "__gmail__":
+        return True
+    return _gmail_enabled_for_agent(tenant, agent_id)
+
+
 def _all_tool_descriptors(tenant: Dict[str, Any], group_id: Optional[str],
-                          number: Optional[str]) -> List[Dict[str, Any]]:
-    out = list(_builtin_tools(tenant, group_id, number))
+                          number: Optional[str], agent_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    out = list(_builtin_tools(tenant, group_id, number, agent_id))
     for conn in tenant.get("tools") or []:
         for desc in _tool_descriptor_from_conn(tenant, conn, group_id, number):
             out.append(desc)
@@ -1633,7 +1682,7 @@ def _rebuild_tool_index(uid: str, tenant: Dict[str, Any], force: bool = None) ->
     if entry and force is not True and (now - float(entry.get("at", 0))) < 60:
         return entry["store"]
     store = rag_store.Store(str(uid))
-    for desc in _all_tool_descriptors(tenant, None, None):
+    for desc in _all_tool_descriptors(tenant, None, None, None):
         text = f"{desc['name']} {desc['description']} source={desc['sourceName']} note={desc.get('note','')}"
         store.add(desc["name"], text, metadata={
             "sourceId": desc["sourceId"],
@@ -1647,11 +1696,10 @@ def _rebuild_tool_index(uid: str, tenant: Dict[str, Any], force: bool = None) ->
 
 def retrieve_tools(tenant: Dict[str, Any], question: str,
                    context_messages: Optional[List[Dict[str, Any]]] = None,
-                   group_id: Optional[str] = None, number: Optional[str] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Retrieve the top tools for a question, honouring access control.
-
-    Returns (descriptors, offered_info) where offered_info is logged for debug.
-    """
+                   group_id: Optional[str] = None, number: Optional[str] = None,
+                   agent_id: Optional[str] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Retrieve tools for a question, honouring source and agent permissions."""
+    """Retrieve the top tools for a question, honouring access control and agent permissions."""
     uid = str(tenant.get("uid") or "")
     # Rebuild index when tools changed (cheap: small store).
     store = _rebuild_tool_index(uid, tenant)
@@ -1700,21 +1748,25 @@ def retrieve_tools(tenant: Dict[str, Any], question: str,
             continue
         if not _source_allowed(tenant, source_id, group_id, number):
             continue
-        desc = _find_descriptor_by_name(tenant, hit["id"], group_id, number)
-        if desc:
+        desc = _find_descriptor_by_name(tenant, hit["id"], group_id, number, agent_id)
+        if desc and _descriptor_allowed_for_agent(tenant, desc, agent_id):
             add_desc(desc, meta)
 
-    # Always include built-ins (calculate) last so tenant tool order is stable.
-    for desc in _builtin_tools(tenant, group_id, number):
+    # Always include built-ins (calculate and Gmail) last so tenant tool order is stable.
+    for desc in _builtin_tools(tenant, group_id, number, agent_id):
         add_desc(desc, {"sourceId": "__builtin__", "sourceName": "built-in", "kind": "builtin", "note": desc.get("note", "")})
 
     return descriptors, offered
 
 
 def _find_descriptor_by_name(tenant: Dict[str, Any], name: str,
-                             group_id: Optional[str], number: Optional[str]) -> Optional[Dict[str, Any]]:
-    for desc in _all_tool_descriptors(tenant, group_id, number):
+                             group_id: Optional[str], number: Optional[str],
+                             agent_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    for desc in _all_tool_descriptors(tenant, group_id, number, agent_id):
         if desc["name"] == name:
+            if str(desc.get("sourceId") or "") == "__gmail__":
+                if not _gmail_enabled_for_agent(tenant, agent_id):
+                    return None
             return desc
     return None
 
@@ -2022,6 +2074,7 @@ def run_agent(
     api_key = _model_api_key(tenant)
     if not api_key:
         raise AgentError("NVIDIA API key is not configured")
+    agent_id = str(core.active_agent().get("id") or "")
     model = str((tenant.get("model") or {}).get("model") or DEFAULT_MODEL)
     confirmations = tenant.setdefault("confirmations", {})
     pending = confirmations.get(pending_key)
@@ -2033,7 +2086,7 @@ def run_agent(
     # --- Retrieve tools (RAG) + knowledge, honouring access control. -------
     group_key = group_id or number or "self"
     descriptors, offered = retrieve_tools(tenant, str(question), context_messages,
-                                          group_id=group_id, number=number)
+                                          group_id=group_id, number=number, agent_id=agent_id)
     retrieved["tools"] = [d["name"] for d in descriptors]
     knowledge_chunks = retrieve_knowledge(tenant, str(question))
     retrieved["chunks"] = [{"title": c["title"], "score": c["score"]} for c in knowledge_chunks]
@@ -2226,7 +2279,7 @@ def run_agent(
         # continue the loop so it can retry with more tools.
         if unknown_names:
             wider, _wider_offered = retrieve_tools(tenant, str(question), context_messages,
-                                                   group_id=group_id, number=number)
+                                                  group_id=group_id, number=number, agent_id=agent_id)
             wider_names = {d["name"] for d in wider}
             new_offered = [d for d in wider if d["name"] not in {d2["name"] for d2 in descriptors}]
             if new_offered:
@@ -2661,6 +2714,7 @@ def _state_payload(uid: str, user: Dict[str, Any], tenant: Dict[str, Any], heade
             "perPerson": int(model_cfg.get("perPerson") or 20),
             "perGroup": int(model_cfg.get("perGroup") or 60),
         },
+        "gmail": _gmail_status_payload(tenant, uid),
         "activity": list(tenant.get("activity") or [])[:20],
         "chatHistory": list(tenant.get("chatHistory") or [])[-200:],
         "stats": {
@@ -2689,6 +2743,123 @@ def _connect_mcp_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _gmail_redirect(location: str) -> Tuple[int, Dict[str, str], bytes]:
+    return 302, {"Location": location, "Cache-Control": "no-store", "X-Frame-Options": "DENY"}, b""
+
+
+def _gmail_status_payload(tenant: Dict[str, Any], uid: str) -> Dict[str, Any]:
+    cfg = tenant.get("gmail") or {}
+    accounts: List[Dict[str, Any]] = []
+    if gmail_store is not None:
+        try:
+            accounts = gmail_store.list_accounts(uid)
+        except Exception:
+            accounts = []
+    default = next((str(a.get("email") or "") for a in accounts if a.get("isDefault")), "")
+    postgres = bool(gmail_store is not None and (
+        os.environ.get("DATABASE_URL") or os.environ.get("POSTGRES_URL") or os.environ.get("AIVEN_DATABASE_URL")
+    ))
+    return {
+        "enabled": bool(cfg.get("enabled")),
+        "agents": [str(a) for a in (cfg.get("agents") or ["recruiter", "freelance"])],
+        "accounts": accounts,
+        "defaultAccount": default,
+        "configured": gmail._is_configured(tenant),
+        "storage": "postgres" if postgres else "memory",
+    }
+
+
+def _gmail_start_url(tenant: Dict[str, Any], uid: str, headers: Optional[Dict[str, str]],
+                     account_hint: str = "") -> str:
+    if not gmail._is_configured(tenant):
+        raise RuntimeError(
+            "Google OAuth is not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET "
+            "in the deployment environment, then redeploy."
+        )
+    if gmail_store is None:
+        raise RuntimeError("Gmail storage is unavailable.")
+    redirect_uri = _base_url(headers) + "/api/tenant/google/gmail/callback"
+    state, verifier, challenge = gmail.new_authorize_request()
+    if not gmail_store.create_state(state, uid, account_hint, redirect_uri, verifier, "/console/gmail"):
+        raise RuntimeError("Could not start the Gmail sign-in. Please try again.")
+    return gmail.authorization_url(
+        state, challenge, redirect_uri, login_hint=account_hint,
+    )
+
+
+def _handle_gmail_callback(query: Dict[str, List[str]]) -> Tuple[int, Dict[str, str], bytes]:
+    state = str((query.get("state") or [""])[0]).strip()
+    error = str((query.get("error") or [""])[0]).strip()
+    if error:
+        detail = str((query.get("error_description") or [error])[0])
+        return _gmail_redirect("/console/gmail?" + urlencode({
+            "status": "error",
+            "message": f"Google sign-in was cancelled or failed: {detail}"[:300],
+        }))
+    if gmail_store is None:
+        return _gmail_redirect("/console/gmail?" + urlencode({"status": "error", "message": "Gmail storage is unavailable."}))
+    record = gmail_store.pop_state(state)
+    if not record:
+        return _gmail_redirect("/console/gmail?" + urlencode({
+            "status": "error",
+            "message": "This sign-in link is invalid or has expired. Please connect Gmail again.",
+        }))
+    uid = str(record.get("tenantUid") or "")
+    tenant = get_tenant(uid)
+    code = str((query.get("code") or [""])[0]).strip()
+    if not code:
+        return _gmail_redirect("/console/gmail?" + urlencode({"status": "error", "message": "Google did not return an authorization code."}))
+    try:
+        token_data = gmail.exchange_code(code, str(record.get("codeVerifier") or ""), str(record.get("redirectUri") or ""), tenant)
+        info = gmail.get_user_info(str(token_data.get("access_token") or ""))
+        email = str(info.get("email") or record.get("accountHint") or "").strip()
+        subject = str(info.get("sub") or email or "").strip()
+        account_key = email or subject or secrets.token_hex(8)
+        existing = gmail_store.get_account(uid, account_key, include_tokens=False)
+        if not gmail.store_tokens(uid, token_data, email, account_key, existing):
+            raise RuntimeError("Could not store the Gmail tokens")
+        accounts = gmail_store.list_accounts(uid)
+        if not any(str(a.get("isDefault")) for a in accounts):
+            gmail_store.set_default(uid, account_key)
+        save_tenant(uid, tenant)
+        return _gmail_redirect("/console/gmail?" + urlencode({
+            "status": "connected",
+            "account": email or account_key,
+        }))
+    except Exception as exc:
+        logger = logging.getLogger("dam.gmail")
+        logger.warning("Gmail callback failed: %s", str(exc)[:240])
+        return _gmail_redirect("/console/gmail?" + urlencode({
+            "status": "error",
+            "message": f"Could not complete Gmail sign-in: {str(exc)[:300]}",
+        }))
+
+
+def _gmail_apply_settings(tenant: Dict[str, Any], payload: Dict[str, Any]) -> Tuple[int, Dict[str, str], bytes]:
+    cfg = tenant.setdefault("gmail", {})
+    if "enabled" in payload:
+        enabled = bool(payload.get("enabled"))
+        if enabled and not gmail._is_configured(tenant):
+            return _json_response(400, {"ok": False, "error": "Google OAuth credentials are not configured"})
+        accounts = gmail_store.list_accounts(str(tenant.get("uid") or "")) if gmail_store else []
+        if enabled and not accounts:
+            return _json_response(400, {"ok": False, "error": "Connect a Gmail account before enabling Gmail tools"})
+        cfg["enabled"] = enabled
+    if "agents" in payload:
+        raw_agents = payload.get("agents")
+        if isinstance(raw_agents, str):
+            raw_agents = [part.strip() for part in raw_agents.split(",") if part.strip()]
+        if not isinstance(raw_agents, list):
+            return _json_response(400, {"ok": False, "error": "agents must be a list"})
+        agents = [str(a).strip().lower() for a in raw_agents if str(a).strip()]
+        known = {str(a.get("id")) for a in core.all_agents()} if hasattr(core, "all_agents") else set()
+        if known:
+            agents = [a for a in agents if a in known] or ["recruiter", "freelance"]
+        cfg["agents"] = agents[:20]
+    save_tenant(str(tenant.get("uid") or ""), tenant)
+    return _json_response(200, {"ok": True, "gmail": _gmail_status_payload(tenant, str(tenant.get("uid") or ""))})
+
+
 def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body: bytes, headers: Optional[Dict[str, str]]) -> Tuple[int, Dict[str, str], bytes]:
     parts = [p for p in path.split("/") if p]
     # /api/tenant/<action>
@@ -2697,6 +2868,8 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
     route_name = f"{action}/{sub}".strip("/")
     if route_name == "tools/oauth/callback" and method == "GET":
         return _handle_upstream_oauth_callback(query)
+    if route_name == "google/gmail/callback" and method == "GET":
+        return _handle_gmail_callback(query)
     payload: Dict[str, Any] = {}
     if method == "POST":
         ctype = core._header(headers, "content-type") or ""
@@ -2840,6 +3013,45 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
             tenant["googleClientSecret"] = security.encrypt_secret(client_secret.strip()[:500])
         save_tenant(uid, tenant)
         return _json_response(200, {"ok": True, "message": "Google OAuth credentials saved"})
+
+    if route_name == "google/gmail/start":
+        account_hint = str(payload.get("account") or payload.get("email") or "").strip()
+        try:
+            auth_url = _gmail_start_url(tenant, uid, headers, account_hint)
+        except Exception as exc:
+            return _json_response(400, {"ok": False, "error": str(exc)[:400]})
+        return _json_response(200, {"ok": True, "authUrl": auth_url})
+
+    if route_name == "google/gmail/accounts":
+        return _json_response(200, {"ok": True, "gmail": _gmail_status_payload(tenant, uid)})
+
+    if route_name == "google/gmail/settings":
+        return _gmail_apply_settings(tenant, payload)
+
+    if route_name == "google/gmail/default":
+        key = str(payload.get("account") or payload.get("accountKey") or payload.get("email") or "").strip()
+        if not key:
+            return _json_response(400, {"ok": False, "error": "account is required"})
+        if gmail_store is None or not gmail_store.set_default(uid, key):
+            return _json_response(404, {"ok": False, "error": "Gmail account not found"})
+        _invalidate_tool_index(uid)
+        return _json_response(200, {"ok": True, "gmail": _gmail_status_payload(tenant, uid)})
+
+    if route_name == "google/gmail/disconnect":
+        key = str(payload.get("account") or payload.get("accountKey") or payload.get("email") or "").strip()
+        if not key:
+            return _json_response(400, {"ok": False, "error": "account is required"})
+        if gmail_store is None:
+            return _json_response(503, {"ok": False, "error": "Gmail storage is unavailable"})
+        record = gmail_store.get_account(uid, key, include_tokens=True)
+        if not record:
+            return _json_response(404, {"ok": False, "error": "Gmail account not found"})
+        refresh = security.decrypt_secret(record.get("refreshToken") or "")
+        if refresh:
+            gmail.revoke_refresh_token(refresh, tenant)
+        gmail_store.delete_account(uid, key)
+        _invalidate_tool_index(uid)
+        return _json_response(200, {"ok": True, "gmail": _gmail_status_payload(tenant, uid)})
     if route_name == "groups":
         group_id = str(payload.get("id") or "").strip()
         if not group_id:
@@ -3395,6 +3607,8 @@ def gateway_tool_definitions(tenant: Dict[str, Any], fetch: bool = True) -> List
             "slug": "whatsapp",
             "builtin": "whatsapp_send_message",
         })
+    if (tenant.get("gmail") or {}).get("enabled"):
+        definitions.extend(gmail.gmail_definitions_for_tenant(tenant, allow_writes=allow_writes))
     return definitions
 
 
@@ -3440,6 +3654,14 @@ def execute_gateway_tool(tenant: Dict[str, Any], definition: Dict[str, Any], arg
     who = str(token_meta.get("uid") or tenant.get("uid") or "")
     client_id = str(token_meta.get("clientId") or "")
     client_name = str(token_meta.get("clientName") or "")
+    if kind == "gmail":
+        result = gmail.execute_gmail_tool(
+            tenant, str(definition.get("rawName") or definition.get("name") or ""), args,
+        )
+        _audit(tenant, who=who, client_id=client_id, client_name=client_name,
+               where="gmail", tool=str(definition.get("rawName") or definition.get("name")),
+               ok=bool(result.get("ok")), ip=ip)
+        return result
     if kind == "builtin":
         builtin = definition.get("builtin")
         if builtin == "whatsapp_list_groups":
@@ -3540,6 +3762,8 @@ def _valid_redirect_uri(uri: str) -> bool:
         return False
     if not parsed.scheme or not parsed.hostname:
         return False
+    if parsed.fragment or parsed.username or parsed.password:
+        return False
     if parsed.scheme == "https":
         return True
     if parsed.scheme == "http" and parsed.hostname in ("localhost", "127.0.0.1", "::1"):
@@ -3596,6 +3820,7 @@ def _issue_tokens(tenant: Dict[str, Any], uid: str, client: Dict[str, Any], scop
     })
     _remember_tenant_client(tenant, client, authorized=True)
     _oauth_global().setdefault("refresh", {})[refresh_hash] = uid
+    _oauth_global().setdefault("access", {})[access_hash] = uid
     _save_oauth_global()
     return {
         "access_token": access,
@@ -3612,12 +3837,28 @@ def _oauth_metadata(base: str) -> Dict[str, Any]:
         "authorization_endpoint": f"{base}/oauth/authorize",
         "token_endpoint": f"{base}/oauth/token",
         "registration_endpoint": f"{base}/oauth/register",
+        "revocation_endpoint": f"{base}/oauth/revoke",
         "response_types_supported": ["code"],
         "grant_types_supported": ["authorization_code", "refresh_token"],
         "code_challenge_methods_supported": ["S256"],
-        "token_endpoint_auth_methods_supported": ["none", "client_secret_post"],
+        "token_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
+        "revocation_endpoint_auth_methods_supported": ["none", "client_secret_post", "client_secret_basic"],
         "scopes_supported": ["mcp"],
     }
+
+
+def _basic_client_credentials(headers: Optional[Dict[str, str]]) -> Tuple[str, str]:
+    raw = core._header(headers or {}, "authorization")
+    if not raw.lower().startswith("basic "):
+        return "", ""
+    try:
+        decoded = base64.b64decode(raw.split(" ", 1)[1].strip()).decode("utf-8", errors="replace")
+        user, sep, password = decoded.partition(":")
+        if not sep:
+            return "", ""
+        return unquote(user), unquote(password)
+    except Exception:
+        return "", ""
 
 
 def _oauth_form_params(body: bytes, headers: Optional[Dict[str, str]]) -> Dict[str, str]:
@@ -3695,14 +3936,34 @@ def _handle_oauth(method: str, path: str, query: Dict[str, List[str]], body: byt
                 redirect_uris = [redirect_uris]
         if not isinstance(redirect_uris, list) or not redirect_uris:
             return _json_response(400, {"error": "invalid_redirect_uri", "error_description": "redirect_uris is required"})
-        clean_uris = []
+        clean_uris: List[str] = []
         for uri in redirect_uris:
             if not _valid_redirect_uri(str(uri)):
                 return _json_response(400, {"error": "invalid_redirect_uri", "error_description": "Redirect URIs must be https (localhost http is allowed for development)"})
-            clean_uris.append(str(uri))
+            if str(uri) not in clean_uris:
+                clean_uris.append(str(uri))
+        if not clean_uris:
+            return _json_response(400, {"error": "invalid_redirect_uri", "error_description": "No valid redirect URIs"})
+        scope = data.get("scope")
+        if scope is None:
+            scope = "mcp"
+        if not isinstance(scope, str):
+            return _json_response(400, {"error": "invalid_scope", "error_description": "scope must be a space-separated string"})
+        scope = " ".join(str(scope).split())
+        if any(part and part != "mcp" for part in scope.split()):
+            return _json_response(400, {"error": "invalid_scope", "error_description": "This authorization server only supports the mcp scope"})
+        grant_types = data.get("grant_types") or ["authorization_code", "refresh_token"]
+        if not isinstance(grant_types, list) or not grant_types:
+            return _json_response(400, {"error": "invalid_client_metadata", "error_description": "grant_types is required"})
+        grant_types = [str(g) for g in grant_types]
+        if not set(grant_types) <= {"authorization_code", "refresh_token"} or "authorization_code" not in grant_types:
+            return _json_response(400, {"error": "invalid_client_metadata", "error_description": "Unsupported grant_types"})
+        response_types = data.get("response_types") or ["code"]
+        if not isinstance(response_types, list) or response_types != ["code"]:
+            return _json_response(400, {"error": "unsupported_response_type", "error_description": "Only response_type=code is supported"})
         auth_method = str(data.get("token_endpoint_auth_method") or "none").strip()
         if auth_method not in ("none", "client_secret_post", "client_secret_basic"):
-            auth_method = "none"
+            return _json_response(400, {"error": "invalid_client_metadata", "error_description": "Unsupported token_endpoint_auth_method"})
         client_id = f"client_{secrets.token_hex(12)}"
         client_secret = secrets.token_urlsafe(32) if auth_method != "none" else ""
         client = {
@@ -3711,8 +3972,9 @@ def _handle_oauth(method: str, path: str, query: Dict[str, List[str]], body: byt
             "client_name": name,
             "redirect_uris": clean_uris,
             "token_endpoint_auth_method": auth_method,
-            "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"],
+            "grant_types": grant_types,
+            "response_types": response_types,
+            "scope": scope,
             "created_at": time.time(),
         }
         _oauth_global()["clients"].append(client)
@@ -3722,8 +3984,9 @@ def _handle_oauth(method: str, path: str, query: Dict[str, List[str]], body: byt
             "client_name": name,
             "redirect_uris": clean_uris,
             "token_endpoint_auth_method": auth_method,
-            "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"],
+            "grant_types": grant_types,
+            "response_types": response_types,
+            "scope": scope,
         }
         if client_secret:
             out["client_secret"] = client_secret
@@ -3732,6 +3995,15 @@ def _handle_oauth(method: str, path: str, query: Dict[str, List[str]], body: byt
     if segment == "authorize":
         if method != "GET":
             return _json_response(405, {"error": "method_not_allowed"})
+
+        def _auth_error(error: str, description: str, state: str = ""):
+            if client and redirect_uri in (client.get("redirect_uris") or []):
+                params = {"error": error, "error_description": description[:300]}
+                if state:
+                    params["state"] = state
+                return 302, {"Location": f"{redirect_uri}?{urlencode(params)}", "Cache-Control": "no-store"}, b""
+            return _json_response(400, {"error": error, "error_description": description})
+
         client_id = (query.get("client_id") or [""])[0]
         redirect_uri = (query.get("redirect_uri") or [""])[0]
         response_type = (query.get("response_type") or ["code"])[0]
@@ -3743,25 +4015,31 @@ def _handle_oauth(method: str, path: str, query: Dict[str, List[str]], body: byt
         if not client:
             return _json_response(400, {"error": "invalid_client", "error_description": "Unknown client_id"})
         if redirect_uri not in (client.get("redirect_uris") or []):
-            return _json_response(400, {"error": "invalid_request", "error_description": "redirect_uri is not registered for this client"})
+            return _auth_error("invalid_request", "redirect_uri is not registered for this client", state)
         if response_type != "code":
-            return _json_response(400, {"error": "unsupported_response_type"})
-        if not challenge or challenge_method != "S256":
-            return _json_response(400, {"error": "invalid_request", "error_description": "PKCE with code_challenge_method=S256 is required"})
+            return _auth_error("unsupported_response_type", "Only response_type=code is supported", state)
+        if not state:
+            return _json_response(400, {"error": "invalid_request", "error_description": "state is required"})
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", challenge) or challenge_method != "S256":
+            return _json_response(400, {"error": "invalid_request", "error_description": "PKCE with a valid S256 code_challenge is required"})
         username = (query.get("username") or [""])[0].strip()
-        if not username and resource:
+        if resource:
             try:
                 rparts = [p for p in urlparse(resource).path.split("/") if p]
-                if len(rparts) >= 2 and rparts[-1] == "mcp":
-                    username = unquote(rparts[-2])
             except Exception:
-                username = ""
+                rparts = []
+            resource_username = unquote(rparts[-2]) if len(rparts) >= 2 and rparts[-1] == "mcp" else ""
+            if urlparse(resource).scheme not in ("http", "https") or not urlparse(resource).hostname or not resource_username:
+                return _auth_error("invalid_request", "resource must be an MCP endpoint URL ending in /mcp", state)
+            if username and username != resource_username:
+                return _auth_error("invalid_request", "username does not match resource", state)
+            username = resource_username
         if not username:
-            return _json_response(400, {"error": "invalid_request", "error_description": "resource or username is required"})
+            return _auth_error("invalid_request", "resource or username is required", state)
         users = _users()
         uid, user = _find_user_any(users, username)
         if not uid or not user:
-            return _json_response(404, {"error": "invalid_request", "error_description": "Unknown workspace"})
+            return _auth_error("invalid_request", "Unknown workspace", state)
         owner = _owner_username(uid, user)
         req = {
             "requestId": f"req_{secrets.token_hex(12)}",
@@ -3825,13 +4103,20 @@ def _handle_oauth(method: str, path: str, query: Dict[str, List[str]], body: byt
         params = _oauth_form_params(body, headers)
         grant_type = params.get("grant_type") or ""
         client_id = params.get("client_id") or ""
+        basic_id, basic_secret = _basic_client_credentials(headers)
+        if basic_id:
+            client_id = basic_id
         client = _find_oauth_client(client_id)
         if not client:
             return _json_response(400, {"error": "invalid_client", "error_description": "Unknown client_id"})
+        provided_secret = basic_secret if basic_id else (params.get("client_secret") or "")
         if client.get("token_endpoint_auth_method") != "none":
-            provided = params.get("client_secret") or ""
-            if not provided or not core.hmac.compare_digest(_hash_secret(provided), str(client.get("client_secret_hash") or "")):
+            if not provided_secret or not core.hmac.compare_digest(_hash_secret(provided_secret), str(client.get("client_secret_hash") or "")):
                 return _json_response(401, {"error": "invalid_client", "error_description": "Invalid client_secret"})
+        if grant_type == "authorization_code" and "authorization_code" not in (client.get("grant_types") or []):
+            return _json_response(400, {"error": "unsupported_grant_type"})
+        if grant_type == "refresh_token" and "refresh_token" not in (client.get("grant_types") or []):
+            return _json_response(400, {"error": "unsupported_grant_type"})
         if grant_type == "authorization_code":
             code_hash = _hash_secret(params.get("code") or "")
             oauth = _oauth_global()
@@ -3872,6 +4157,36 @@ def _handle_oauth(method: str, path: str, query: Dict[str, List[str]], body: byt
             _save_oauth_global()
             return _json_response(200, tokens)
         return _json_response(400, {"error": "unsupported_grant_type"})
+
+    if segment == "revoke":
+        if method != "POST":
+            return _json_response(405, {"error": "method_not_allowed"})
+        params = _oauth_form_params(body, headers)
+        client_id = params.get("client_id") or ""
+        basic_id, basic_secret = _basic_client_credentials(headers)
+        if basic_id:
+            client_id = basic_id
+        client = _find_oauth_client(client_id)
+        if client and client.get("token_endpoint_auth_method") != "none":
+            provided = basic_secret if basic_id else (params.get("client_secret") or "")
+            if not provided or not core.hmac.compare_digest(_hash_secret(provided), str(client.get("client_secret_hash") or "")):
+                return _json_response(401, {"error": "invalid_client", "error_description": "Invalid client_secret"})
+        token = params.get("token") or ""
+        if token and client:
+            token_hash = _hash_secret(token)
+            oauth = _oauth_global()
+            uid = (oauth.get("access") or {}).get(token_hash) or (oauth.get("refresh") or {}).get(token_hash)
+            if uid:
+                tenant = get_tenant(str(uid))
+                for record in (tenant.get("oauth") or {}).get("tokens") or []:
+                    if (core.hmac.compare_digest(str(record.get("accessHash") or ""), token_hash)
+                            or core.hmac.compare_digest(str(record.get("refreshHash") or ""), token_hash)):
+                        record["revoked"] = True
+                (oauth.get("access") or {}).pop(token_hash, None)
+                (oauth.get("refresh") or {}).pop(token_hash, None)
+                save_tenant(str(uid), tenant)
+                _save_oauth_global()
+        return _json_response(200, {"ok": True})
     return _json_response(404, {"error": "not_found"})
 
 
@@ -3884,12 +4199,16 @@ def _challenge_headers(base: str, username: str) -> Dict[str, str]:
     return {"WWW-Authenticate": f'Bearer resource_metadata="{resource_meta}"'}
 
 
-def _mcp_unauthorized(base: str, username: str) -> Tuple[int, Dict[str, str], bytes]:
-    return _json_response(
-        401,
-        {"error": "unauthorized", "error_description": "Authentication required"},
-        _challenge_headers(base, username),
+def _mcp_unauthorized(base: str, username: str, headers: Optional[Dict[str, str]] = None) -> Tuple[int, Dict[str, str], bytes]:
+    presented = bool(core._header(headers or {}, "authorization"))
+    error = "invalid_token" if presented else "unauthorized"
+    description = "Invalid or expired access token" if presented else "Authentication required"
+    resource_meta = f"{base}/.well-known/oauth-protected-resource/{quote(username, safe='')}/mcp"
+    challenge = (
+        f'Bearer realm="{username}", error="{error}", '
+        f'error_description="{description}", scope="mcp", resource_metadata="{resource_meta}"'
     )
+    return _json_response(401, {"error": error, "error_description": description}, {"WWW-Authenticate": challenge})
 
 
 def _authenticate_gateway(tenant: Dict[str, Any], headers: Optional[Dict[str, str]]) -> Optional[Dict[str, Any]]:
@@ -3924,7 +4243,7 @@ def _handle_mcp_gateway(method: str, username: str, body: bytes, headers: Option
     tenant = get_tenant(uid)
     token_meta = _authenticate_gateway(tenant, headers)
     if not token_meta:
-        return _mcp_unauthorized(base, username)
+        return _mcp_unauthorized(base, username, headers)
     token_meta["uid"] = uid
     save_tenant(uid, tenant)
     if method == "GET":
