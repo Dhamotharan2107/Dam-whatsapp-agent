@@ -113,6 +113,130 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 #toast{position:fixed;bottom:22px;right:22px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none}#toast.on{opacity:1}
 @media(max-width:820px){.grid,.two,.how{grid-template-columns:1fr}.g3{grid-template-columns:1fr 1fr 1fr}header{gap:10px;padding:10px 4vw}.logo span{display:none}.node{width:88px}.hide{display:none}}.wa-title-row{flex-direction:column;align-items:flex-start}.wa-toggle-status{margin-top:8px}.two{grid-template-columns:1fr}.grid-2{grid-template-columns:1fr}.how{grid-template-columns:1fr}.modules{grid-template-columns:1fr}.stats{grid-template-columns:1fr}.actions{grid-template-columns:1fr}.wrap{padding:24px 14px 48px}.hello{padding:24px 20px;border-radius:18px}.nav-links{display:none}.node{width:100%}.chat .m{max-width:95%}.tb span{margin-left:4px}.event-top time{margin-left:0;width:100%}}.prefers-reduced-motion:reduce{html{scroll-behavior:auto}}@media(max-width:560px){.grid,.two,.how,.modules,.stats,.actions{grid-template-columns:1fr}.wrap{padding:20px 12px 40px}.hello{padding:20px 16px;border-radius:14px}.node{width:100%}.chat .m{max-width:100%}.tb{font-size:12px;padding:8px 12px}.tb span{margin-left:2px}.event-top time{font-size:10px}}.prefers-reduced-motion:reduce{html{scroll-behavior:auto}*{transition:none!important}}
 </style>
+<style>
+/* ===== App shell polish & mobile experience ===== */
+html{scroll-behavior:smooth}
+body{background:radial-gradient(1100px 520px at 88% -12%,color-mix(in srgb,var(--g) 9%,transparent),transparent 65%),var(--bg);-webkit-tap-highlight-color:transparent}
+header{box-shadow:0 1px 0 var(--line),0 10px 30px -26px rgba(15,60,50,.5)}
+nav button{transition:background .16s,color .16s,transform .16s}
+nav button:hover{color:var(--ink);background:color-mix(in srgb,var(--tint) 65%,transparent)}
+nav button.on{background:var(--tint);color:var(--g2)}
+.card{transition:border-color .18s,box-shadow .18s,transform .18s}
+@media(hover:hover){.card:hover{border-color:color-mix(in srgb,var(--g) 26%,var(--line));box-shadow:0 16px 38px -22px rgba(15,60,50,.38)}}
+section.on{animation:fadeUp .24s ease-out}
+@keyframes fadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.btn{transition:transform .14s,box-shadow .18s,background .18s,border-color .18s}
+.btn:hover{border-color:color-mix(in srgb,var(--g) 40%,var(--line))}
+.btn.p:hover{background:var(--g2);border-color:var(--g2)}
+.btn:active{transform:scale(.98)}
+.stat{transition:transform .18s,border-color .18s}
+@media(hover:hover){.stat:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--g) 28%,var(--line))}}
+.hero{background:linear-gradient(135deg,var(--card),color-mix(in srgb,var(--tint) 42%,var(--card)))}
+.hero .eyebrow{display:inline-flex;align-items:center;gap:6px;background:var(--tint);padding:5px 10px;border-radius:99px;margin-bottom:12px}
+.hero .eyebrow:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--g);box-shadow:0 0 0 3px color-mix(in srgb,var(--g) 22%,transparent)}
+.avatar-btn{display:none;flex:none;width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--tint);color:var(--g2);font:800 14px/1 inherit;cursor:pointer;align-items:center;justify-content:center}
+.bottom-nav{display:none}
+.more-backdrop{position:fixed;inset:0;background:rgba(6,18,14,.42);backdrop-filter:blur(2px);z-index:60;opacity:0;transition:opacity .2s;display:none}
+.more-backdrop.on{opacity:1}
+.more-sheet{position:fixed;left:0;right:0;bottom:0;z-index:61;background:var(--card);border-radius:24px 24px 0 0;border-top:1px solid var(--line);box-shadow:0 -18px 50px -20px rgba(0,0,0,.35);padding:10px 16px calc(18px + env(safe-area-inset-bottom,0px));transform:translateY(105%);transition:transform .25s cubic-bezier(.2,.8,.25,1);display:none}
+.more-sheet.on{transform:translateY(0)}
+.more-handle{width:38px;height:4px;border-radius:99px;background:var(--line);margin:0 auto 10px}
+.more-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.more-head b{font-size:16px}
+.more-close{width:34px;height:34px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--mute);font-size:15px;cursor:pointer}
+.more-list{display:flex;flex-direction:column;gap:4px}
+.more-item{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:12px 10px;border:0;border-radius:14px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}
+.more-item:hover,.more-item:active{background:var(--bg)}
+.more-item .mi-ico{flex:none;width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:var(--tint);color:var(--g2)}
+.more-item .mi-ico svg{width:20px;height:20px}
+.more-item b{display:block;font-size:14px}
+.more-item small{display:block;color:var(--mute);font-size:11.5px;margin-top:1px}
+.more-logout{margin-top:10px;width:100%;padding:13px;border-radius:14px;border:1px solid color-mix(in srgb,var(--bad) 40%,var(--line));background:transparent;color:var(--bad);font:700 14px inherit;cursor:pointer}
+.bn-ico svg{display:block}
+body.locked>.bottom-nav,body.locked>.more-sheet,body.locked>.more-backdrop{display:none!important}
+@media(max-width:820px){
+  header{padding:10px 14px;gap:10px}
+  header nav{display:none}
+  header .pill.hide{display:none}
+  .header-logout{display:none}
+  .avatar-btn{display:grid;margin-left:auto}
+  .logo{margin-right:auto}
+  .logo i{width:32px;height:32px;border-radius:10px}
+  .logo span{display:block;font-size:13.5px}
+  main{padding:16px 14px calc(96px + env(safe-area-inset-bottom,0px));max-width:720px}
+  h1{font-size:26px;letter-spacing:-.025em}
+  .sub{font-size:13.5px;margin-bottom:14px}
+  .card{padding:16px;border-radius:18px;margin-bottom:14px}
+  .hero{padding:20px 18px}
+  .hero:before{width:260px;height:260px;right:-90px;top:-110px}
+  .hero .flow{margin-top:18px;display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:2px;align-items:start}
+  .node{width:auto}
+  .node i{width:48px;height:48px;border-radius:15px;font-size:12px;margin-bottom:6px}
+  .node small{font-size:10px;line-height:1.25}
+  .wire{min-width:12px;margin-top:24px}
+  .g3{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:14px}
+  .stat{padding:11px 10px;border-radius:14px}
+  .stat b{font-size:19px}
+  .stat span{font-size:10.5px;line-height:1.25}
+  .grid{gap:0}
+  .two{grid-template-columns:1fr}
+  .how{grid-template-columns:1fr}
+  .row{font-size:13px}
+  .hook{padding:12px;border-radius:14px}
+  .item{padding:12px 0;gap:8px}
+  .item>div{min-width:0;flex:1 1 180px}
+  label{margin-top:12px;font-size:11px}
+  input,select,textarea{font-size:16px;padding:12px 13px;border-radius:12px}
+  textarea{font-size:14px}
+  .btn{min-height:44px;padding:10px 16px;font-size:14px}
+  .btn.s{min-height:36px;padding:6px 12px;font-size:12.5px}
+  .pill{min-height:36px;padding:6px 12px;font-size:12.5px}
+  .url{gap:6px}
+  .url input{font-size:14px}
+  .chat-head{margin-bottom:10px}
+  .chat-head h1{font-size:26px}
+  #chat.on{height:calc(100dvh - 176px - env(safe-area-inset-bottom,0px));min-height:360px}
+  .chat-shell{border-radius:20px}
+  .chat-scroll{padding:14px;gap:14px}
+  .crow{max-width:96%;gap:7px}
+  .avatar{width:26px;height:26px;font-size:10px}
+  .bubble{font-size:14px;padding:10px 13px;border-radius:16px}
+  .chat-composer{padding:10px 10px calc(10px + env(safe-area-inset-bottom,0px))}
+  .composer-box{padding:6px 6px 6px 12px;border-radius:18px}
+  #qIn{font-size:16px}
+  #ask{width:42px;height:42px;border-radius:13px}
+  .composer-hint{font-size:10px;margin-top:6px}
+  .kb-grid{grid-template-columns:1fr;gap:14px}
+  .kb-drop{min-height:170px;padding:20px 14px}
+  .kb-ask-row{flex-wrap:wrap}
+  .kb-ask-row input{flex:1 1 100%}
+  .kb-ask-row .btn{width:100%}
+  #mcp>div:first-child{flex-wrap:wrap}
+  #mcp>div:first-child .btn{width:100%;margin-top:10px}
+  #link .card>div[style*="justify-content:space-between"]{flex-wrap:wrap}
+  #knowledge .card>div:first-of-type{flex-wrap:wrap}
+  #knowledge .card>div:first-of-type>div{flex:1 1 100%}
+  #toast{left:14px;right:14px;bottom:calc(86px + env(safe-area-inset-bottom,0px));text-align:center}
+  .bottom-nav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:50;padding:7px 8px calc(7px + env(safe-area-inset-bottom,0px));background:color-mix(in srgb,var(--card) 90%,transparent);backdrop-filter:blur(16px) saturate(1.4);border-top:1px solid var(--line);box-shadow:0 -12px 32px -24px rgba(0,0,0,.35)}
+  .bn-item{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:none;color:var(--mute);font:inherit;font-size:10.5px;font-weight:700;letter-spacing:.01em;padding:6px 2px;border-radius:14px;cursor:pointer;min-height:54px;transition:color .16s,background .16s,transform .16s;-webkit-tap-highlight-color:transparent}
+  .bn-item:active{transform:scale(.95)}
+  .bn-ico{display:grid;place-items:center;width:38px;height:28px;border-radius:99px;transition:background .16s,color .16s}
+  .bn-ico svg{width:21px;height:21px}
+  .bn-item.on{color:var(--g2)}
+  .bn-item.on .bn-ico{background:var(--tint)}
+  .more-backdrop{display:block}
+  .more-backdrop[hidden]{display:none}
+  .more-sheet{display:block}
+}
+@media(max-width:380px){
+  .bn-label{font-size:9.5px}
+  .logo span{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .g3{gap:6px}
+  .stat{padding:10px 8px}
+  .stat b{font-size:17px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
 {% endblock %}
 
 {% block body_attrs %} class="locked"{% endblock %}
@@ -124,7 +248,8 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
   <nav aria-label="Pages">
     <button data-p="dash" class="on">Dashboard</button><button data-p="profile">Business profile</button><button data-p="knowledge">Knowledge</button><button data-p="mcp">Multi-MCP</button><button data-p="link">My MCP link</button><button data-p="chat">Chat</button>
   </nav>
-  <button class="pill hide" data-p="set">Settings</button><a class="pill" id="logout" href="/console" style="text-decoration:none">Logout</a>
+  <button class="pill hide" data-p="set">Settings</button><a class="pill header-logout" id="logout" href="/console" style="text-decoration:none">Logout</a>
+  <button class="avatar-btn" id="avatarBtn" type="button" data-more aria-label="Open menu" aria-expanded="false"><span id="avatarInit">D</span></button>
 </header>
 <main>
 <div id="demo" class="banner" hidden>Preview mode: the server is not reachable, so changes stay in this page only.</div>
@@ -136,7 +261,7 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
     <p class="sub" style="margin:0">Your team asks in WhatsApp. The assistant answers with your tools.</p>
     <div class="flow" aria-label="How a question flows">
       <div class="node" id="nWa"><i>WA</i>WhatsApp<small></small></div><div class="wire"></div>
-      <div class="node" id="nAi"><i>AI</i>NVIDIA model<small></small></div><div class="wire"></div>
+      <div class="node" id="nAi"><i>AI</i>DAM AI<small></small></div><div class="wire"></div>
       <div class="node" id="nMcp"><i>MCP</i>Your tools<small></small></div>
     </div>
   </div>
@@ -291,6 +416,48 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
   </div>
 </section>
 </main>
+<nav class="bottom-nav" aria-label="Main navigation">
+  <button type="button" class="bn-item on" data-p="dash" aria-label="Home">
+    <span class="bn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9.5 21v-6h5v6"/></svg></span>
+    <span class="bn-label">Home</span>
+  </button>
+  <button type="button" class="bn-item" data-p="chat" aria-label="Chat">
+    <span class="bn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.3 9 9 0 0 1-3.7-.8L3 21l1.7-4.8A8.1 8.1 0 0 1 4 11.5 8.4 8.4 0 0 1 12.5 3 8.4 8.4 0 0 1 21 11.5Z"/></svg></span>
+    <span class="bn-label">Chat</span>
+  </button>
+  <button type="button" class="bn-item" data-p="knowledge" aria-label="Resume">
+    <span class="bn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9Z"/><path d="M14 3v6h6"/><path d="M8 13h8M8 17h5"/></svg></span>
+    <span class="bn-label">Resume</span>
+  </button>
+  <button type="button" class="bn-item" data-p="mcp" aria-label="MCP connections">
+    <span class="bn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/></svg></span>
+    <span class="bn-label">MCP</span>
+  </button>
+  <button type="button" class="bn-item" id="moreBtn" data-more aria-label="More options" aria-expanded="false">
+    <span class="bn-ico"><svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg></span>
+    <span class="bn-label">More</span>
+  </button>
+</nav>
+<div class="more-backdrop" id="moreBackdrop" hidden></div>
+<div class="more-sheet" id="moreSheet" role="dialog" aria-modal="true" aria-label="More options" aria-hidden="true">
+  <div class="more-handle"></div>
+  <div class="more-head"><b>More</b><button type="button" class="more-close" id="moreClose" aria-label="Close">✕</button></div>
+  <div class="more-list">
+    <button type="button" class="more-item" data-p="profile">
+      <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg></span>
+      <span><b>Business profile</b><small>Company details, tone and glossary</small></span>
+    </button>
+    <button type="button" class="more-item" data-p="link">
+      <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.1 0l2-2A5 5 0 0 0 12 4l-1 1"/><path d="M14 11a5 5 0 0 0-7.1 0l-2 2A5 5 0 0 0 12 20l1-1"/></svg></span>
+      <span><b>My MCP link</b><small>One link for ChatGPT, Claude and other apps</small></span>
+    </button>
+    <button type="button" class="more-item" data-p="set">
+      <span class="mi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="var(--card)"/><circle cx="15" cy="12" r="2" fill="var(--card)"/><circle cx="8" cy="17" r="2" fill="var(--card)"/></svg></span>
+      <span><b>Settings</b><small>WhatsApp, groups and AI model</small></span>
+    </button>
+  </div>
+  <button type="button" class="more-logout" data-logout>Logout</button>
+</div>
 <div id="toast" role="status"></div>
 {% endblock %}
 
@@ -350,11 +517,26 @@ async function act(p,b,local){try{const o=await api(p,b);demo=false;await load()
   catch(e){if(!demo&&!/fetch|Load failed|Network/i.test(e.message)){toast(e.message);const m=$('#toolMsg');if(m){m.style.color='';m.textContent=e.message}return null}demo=true;local&&local();render();return{ok:true}}}
 const empty=(a,b)=>`<div class="empty"><b>${a}</b>${b}</div>`;
 
-function show(id){document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));
-  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.p===id));history.pushState(null,'','/console/'+(id==='dash'?'':id));scrollTo(0,0)}
+let MORE_OPEN=false;
+function openMore(){const s=$('#moreSheet'),b=$('#moreBackdrop');if(!s)return;MORE_OPEN=true;s.classList.add('on');s.setAttribute('aria-hidden','false');if(b){b.hidden=false;requestAnimationFrame(()=>b.classList.add('on'))}const m=$('#moreBtn'),a=$('#avatarBtn');if(m)m.setAttribute('aria-expanded','true');if(a)a.setAttribute('aria-expanded','true');document.body.style.overflow='hidden'}
+function closeMore(){if(!MORE_OPEN)return;MORE_OPEN=false;const s=$('#moreSheet'),b=$('#moreBackdrop');if(s){s.classList.remove('on');s.setAttribute('aria-hidden','true')}if(b){b.classList.remove('on');setTimeout(()=>{if(!MORE_OPEN)b.hidden=true},200)}const m=$('#moreBtn'),a=$('#avatarBtn');if(m)m.setAttribute('aria-expanded','false');if(a)a.setAttribute('aria-expanded','false');document.body.style.overflow=''}
+function toggleMore(){MORE_OPEN?closeMore():openMore()}
+function show(id,push){
+  document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));
+  document.querySelectorAll('nav button[data-p]').forEach(b=>b.classList.toggle('on',b.dataset.p===id));
+  document.querySelectorAll('.bottom-nav [data-p]').forEach(b=>{
+    const on=b.dataset.p===id;b.classList.toggle('on',on);
+    if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
+  });
+  const mb=$('#moreBtn');if(mb)mb.classList.toggle('on',['profile','link','set'].includes(id));
+  closeMore();
+  if(push!==false)history.pushState(null,'',id==='dash'?'/console':'/console/'+id);
+  scrollTo(0,0);
+}
 function render(){
   const A=S.account,W=S.whatsapp,M=S.model,on=S.tools.filter(t=>t.enabled),L=S.mcpLink,st=S.stats||{};
   $('#demo').hidden=!demo;$('#brand').textContent=S.brand;$('#hi').textContent='Welcome back, '+A.name;
+  const init=$('#avatarInit');if(init)init.textContent=(String(A.name||'D').trim().charAt(0)||'D').toUpperCase();
   [['#nWa',W.connected,W.connected?'Linked':'Not linked'],['#nAi',M.hasKey,M.hasKey?'Ready':'Add a key'],['#nMcp',on.length>0,on.length+' connected']].forEach(([s,ok,t])=>{$(s).classList.toggle('ok',ok);$(s+' small').textContent=t});
   $('#acct').innerHTML=[['User ID',A.uid],['Email',A.email],['Phone',A.phone],['WaGate URL',W.wagateUrl],['Device ID',W.deviceId]].map(r=>`<div class="row"><span>${r[0]}</span><b>${esc(r[1])||'-'}</b></div>`).join('');
   $('#hook').textContent=W.webhookUrl;
@@ -442,7 +624,12 @@ $('#addNum').onclick=async()=>{const number=$('#pNum').value.replace(/\D/g,'');
   if(S.privateChat.numbers.some(n=>n.number===number))return toast('That number is already on the list');
   const b={action:'add',number,name:$('#pName').value.trim()};
   const r=await act('/allowed',b,()=>S.privateChat.numbers.push({number,name:b.name}));if(r){$('#pNum').value=$('#pName').value='';toast('Number added')}};
-$('#logout').onclick=e=>{e.preventDefault();try{localStorage.removeItem('wa-auth-v2')}catch(err){}location.href='/console'};
+const doLogout=e=>{if(e){e.preventDefault();e.stopImmediatePropagation()}try{localStorage.removeItem('wa-auth-v2')}catch(err){}location.href='/console'};
+document.querySelectorAll('#logout,[data-logout]').forEach(el=>el.onclick=doLogout);
+document.addEventListener('click',e=>{if(e.target.closest('[data-more]')){e.preventDefault();toggleMore()}});
+const moreBackdrop=$('#moreBackdrop');if(moreBackdrop)moreBackdrop.onclick=closeMore;
+const moreClose=$('#moreClose');if(moreClose)moreClose.onclick=closeMore;
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&MORE_OPEN)closeMore()});
 $('#copyHook').onclick=()=>{navigator.clipboard?.writeText(S.whatsapp.webhookUrl);toast('Webhook URL copied')};
 $('#copyLink').onclick=()=>{navigator.clipboard?.writeText($('#lUrl').value);toast('Link copied')};
 $('#testLink').onclick=async()=>{$('#lTest').textContent='Testing...';try{const r=await api('/link/test',{});$('#lTest').textContent=r.toolCount+' tools found: '+r.tools.slice(0,4).join(', ')+(r.tools.length>4?'...':'')}catch(e){$('#lTest').textContent=demo?'Preview mode: connect the server to test.':e.message}};
@@ -548,6 +735,6 @@ $('#chatClear').onclick=async()=>{
   if(demo)return toast('New chat started');
   try{await api('/chat/clear',{});toast('New chat started')}catch(e){toast(e.message)}
 };
-form();load();const path=(location.pathname||'/').replace(/\/+$/, '');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',profile:'profile',knowledge:'knowledge',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page]);window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2]);});
+form();load();const path=(location.pathname||'/').replace(/\/+$/, '');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',profile:'profile',knowledge:'knowledge',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page],false);window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2],false);});
 </script>
 {% endblock %}
