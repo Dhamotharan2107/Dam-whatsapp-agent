@@ -57,6 +57,32 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 .how{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.how div{border:1px solid var(--line);border-radius:16px;padding:16px;font-size:14px;color:var(--mute)}.how b{display:block;color:var(--ink);margin-bottom:4px}
 .chat{display:flex;flex-direction:column;gap:8px;margin-top:16px}.m{max-width:80%;padding:10px 14px;border-radius:16px;background:var(--bg);border:1px solid var(--line);white-space:pre-wrap}.m.me{align-self:flex-end;background:var(--g);border-color:var(--g);color:#fff}
 .call{font:12.5px ui-monospace,Menlo,monospace;color:var(--g2);border-left:3px solid var(--g);padding:1px 10px}
+#chat .eyebrow{margin-bottom:4px}
+#chat.on{display:flex;flex-direction:column;height:calc(100vh - 150px);min-height:520px}
+.chat-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;margin-bottom:14px}
+.chat-shell{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:24px;box-shadow:var(--sh);overflow:hidden}
+.chat-scroll{flex:1;min-height:0;overflow-y:auto;padding:24px;display:flex;flex-direction:column;gap:18px;scroll-behavior:smooth}
+.chat-empty{margin:auto;text-align:center;color:var(--mute);max-width:380px;padding:20px}
+.chat-empty b{display:block;color:var(--ink);font-size:18px;margin-bottom:6px}
+.crow{display:flex;gap:10px;max-width:82%;align-items:flex-start}
+.crow.user{align-self:flex-end;flex-direction:row-reverse}
+.avatar{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800;background:var(--tint);color:var(--g2)}
+.crow.user .avatar{background:var(--g);color:#fff}
+.bubble{padding:11px 15px;border-radius:18px;background:var(--bg);border:1px solid var(--line);white-space:pre-wrap;line-height:1.55;overflow-wrap:anywhere;font-size:14.5px}
+.crow.user .bubble{background:var(--g);color:#fff;border-color:var(--g);border-bottom-right-radius:6px}
+.crow.assistant .bubble{border-bottom-left-radius:6px}
+.bubble .call{margin-top:8px}
+.typing-dots{padding:4px 0}.typing-dots span{display:inline-block;width:6px;height:6px;margin:0 2px;border-radius:50%;background:var(--g);animation:chatDot 1s infinite}
+.typing-dots span:nth-child(2){animation-delay:.15s}.typing-dots span:nth-child(3){animation-delay:.3s}
+@keyframes chatDot{50%{opacity:.25}}
+.chat-composer{border-top:1px solid var(--line);padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));background:var(--card)}
+.composer-box{display:flex;align-items:flex-end;gap:10px;background:var(--bg);border:1px solid var(--line);border-radius:20px;padding:8px 8px 8px 16px;transition:border-color .15s,box-shadow .15s}
+.composer-box:focus-within{border-color:var(--g);box-shadow:0 0 0 3px color-mix(in srgb,var(--g) 18%,transparent)}
+#qIn{border:0;background:none;resize:none;min-height:24px;max-height:160px;padding:8px 0;outline:none;line-height:1.5;flex:1;font-size:15px;box-shadow:none}
+#ask{border:0;border-radius:14px;width:40px;height:40px;padding:0;display:grid;place-items:center;flex:none;background:var(--g);color:#fff;cursor:pointer;font-size:18px;line-height:1;box-shadow:none}
+#ask:disabled{opacity:.45;cursor:default}
+.composer-hint{font-size:11px;color:var(--mute);text-align:center;margin-top:8px}
+@media(max-width:820px){#chat.on{height:calc(100dvh - 120px)}.chat-scroll{padding:16px}.crow{max-width:94%}.chat-head h1{font-size:26px}}
 .banner{background:var(--tint);border:1px dashed var(--g);border-radius:14px;padding:9px 14px;margin-bottom:18px;font-size:13px}
 #toast{position:fixed;bottom:22px;right:22px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;opacity:0;transition:opacity .2s;pointer-events:none}#toast.on{opacity:1}
 @media(max-width:820px){.grid,.two,.how{grid-template-columns:1fr}.g3{grid-template-columns:1fr 1fr 1fr}header{gap:10px;padding:10px 4vw}.logo span{display:none}.node{width:88px}.hide{display:none}}.wa-title-row{flex-direction:column;align-items:flex-start}.wa-toggle-status{margin-top:8px}.two{grid-template-columns:1fr}.grid-2{grid-template-columns:1fr}.how{grid-template-columns:1fr}.modules{grid-template-columns:1fr}.stats{grid-template-columns:1fr}.actions{grid-template-columns:1fr}.wrap{padding:24px 14px 48px}.hello{padding:24px 20px;border-radius:18px}.nav-links{display:none}.node{width:100%}.chat .m{max-width:95%}.tb span{margin-left:4px}.event-top time{margin-left:0;width:100%}}.prefers-reduced-motion:reduce{html{scroll-behavior:auto}}@media(max-width:560px){.grid,.two,.how,.modules,.stats,.actions{grid-template-columns:1fr}.wrap{padding:20px 12px 40px}.hello{padding:20px 16px;border-radius:14px}.node{width:100%}.chat .m{max-width:100%}.tb{font-size:12px;padding:8px 12px}.tb span{margin-left:2px}.event-top time{font-size:10px}}.prefers-reduced-motion:reduce{html{scroll-behavior:auto}*{transition:none!important}}
@@ -135,8 +161,20 @@ textarea{min-height:96px;font:13px/1.45 ui-monospace,Menlo,monospace}
 </section>
 
 <section id="chat">
-  <div class="eyebrow">Playground</div><h1>Chat</h1><p class="sub">Ask a question as a team member would. You will see each tool the assistant uses.</p>
-  <div class="card"><div style="display:flex;gap:10px"><input id="qIn" placeholder="How much did we collect yesterday?"><button class="btn p" id="ask">Ask</button></div><div class="chat" id="chat"></div></div>
+  <div class="chat-head">
+    <div><div class="eyebrow">Playground</div><h1>Chat</h1><p class="sub" style="margin:0">Ask a question as a team member would. You will see each tool the assistant uses.</p></div>
+    <button class="btn s" id="chatClear">New chat</button>
+  </div>
+  <div class="chat-shell">
+    <div class="chat-scroll" id="chatLog" role="log" aria-live="polite"></div>
+    <div class="chat-composer">
+      <div class="composer-box">
+        <textarea id="qIn" rows="1" placeholder="Message DAM WhatsApp Agent…" aria-label="Message"></textarea>
+        <button class="btn p" id="ask" title="Send" aria-label="Send">↑</button>
+      </div>
+      <div class="composer-hint">Press Enter to send · Shift + Enter for a new line</div>
+    </div>
+  </div>
 </section>
 
 <section id="set">
@@ -211,12 +249,19 @@ let S={brand:'DAM WhatsApp Agent',account:{name:'there',uid:'uid0000',email:'',p
  privateChat:{enabled:false,limitGroups:false,numbers:[]},mcpLink:{url:'https://your-app.vercel.app/yourname/mcp',clients:[],wa:{enabled:true,groups:[],direct:false}},
  model:{hasKey:false,model:'nvidia/nemotron-3.5-lightning-30b-a3b',prompt:'',confirm:'ask',perPerson:20,perGroup:60}};
 let demo=false;
+let CHAT=[],ASKING=false;
+const chatKey=()=>'wa-chat-v1:'+((S.account&&S.account.uid)||'anon');
+const loadLocalChat=()=>{try{const v=JSON.parse(localStorage.getItem(chatKey())||'[]');return Array.isArray(v)?v:[]}catch(e){return []}};
+const saveLocalChat=()=>{try{localStorage.setItem(chatKey(),JSON.stringify(CHAT.slice(-200)))}catch(e){}};
 const $=s=>document.querySelector(s),esc=t=>String(t??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const toast=t=>{const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),2200)};
 async function api(p,b){const r=await fetch(API+p,{method:b?'POST':'GET',headers:{'Content-Type':'application/json',...authHeaders()},body:b?JSON.stringify(b):undefined});
   const data=await r.json().catch(()=>({}));
   if(!r.ok){const e=new Error(data.error||'Request failed ('+r.status+')');Object.assign(e,data);throw e}return data}
-async function load(){try{const st=await api('/state');if(!st||!st.account||!Array.isArray(st.tools)||!st.whatsapp||!st.model)throw new Error('Unexpected state response');S=st;demo=false}catch(e){demo=true}render()}
+async function load(){try{const st=await api('/state');if(!st||!st.account||!Array.isArray(st.tools)||!st.whatsapp||!st.model)throw new Error('Unexpected state response');S=st;demo=false}catch(e){demo=true}
+  const server=Array.isArray(S.chatHistory)?S.chatHistory:[];
+  if(server.length)CHAT=server;else if(!CHAT.length)CHAT=loadLocalChat();
+  saveLocalChat();render()}
 async function act(p,b,local){try{const o=await api(p,b);demo=false;await load();const m=$('#toolMsg');if(m){m.textContent='';m.style.color=''}return o}
   catch(e){if(!demo&&!/fetch|Load failed|Network/i.test(e.message)){toast(e.message);const m=$('#toolMsg');if(m){m.style.color='';m.textContent=e.message}return null}demo=true;local&&local();render();return{ok:true}}}
 const empty=(a,b)=>`<div class="empty"><b>${a}</b>${b}</div>`;
@@ -251,7 +296,28 @@ function render(){
   const P=S.privateChat;$('#pOn').checked=P.enabled;$('#pGrp').checked=P.limitGroups;
   $('#nums').innerHTML=P.numbers.length?P.numbers.map(n=>`<div class="item"><div><b>${esc(n.name||'Allowed number')}</b><small>+${esc(n.number)}</small></div><div style="margin-top:6px"><label style="font-size:12px">Allowed sources (comma-separated, or * for all)</label><input style="width:220px;padding:4px 8px;font-size:12px" data-nsrc="${esc(n.number)}" value="${esc((n.sources||[]).join(', '))}" placeholder="tool_crm or *"></div><button class="btn s" data-rn="${esc(n.number)}">Remove</button></div>`).join(''):empty('No allowed numbers yet.','Unknown numbers are ignored until you add them here.');
   $('#cmdNote').textContent=S.allowStdio?'Runs on the server.':'Local commands run on the server, so they are off for hosted accounts.';
-  renderProfile();renderKnowledge();
+  renderProfile();renderKnowledge();renderChat();
+}
+function renderChat(){
+  const box=$('#chatLog');if(!box)return;
+  const callsFor=it=>{
+    const bits=[];
+    (it.steps||[]).forEach(s=>bits.push(`<div class="call">${esc(s.tool)}(${esc(JSON.stringify(s.args||{}))}) ${s.ok?'done':'failed'} in ${esc(s.ms)} ms</div>`));
+    const R=it.retrieved||{};
+    if((R.tools&&R.tools.length)||(R.chunks&&R.chunks.length)){
+      bits.push(`<div class="call">Retrieved tools: ${esc((R.tools||[]).join(', '))||'none'}&nbsp;|&nbsp;Chunks: ${esc((R.chunks||[]).map(x=>x.title).join(', '))||'none'}</div>`);
+    }
+    return bits.join('');
+  };
+  if(!CHAT.length&&!ASKING){
+    box.innerHTML='<div class="chat-empty"><b>How can I help?</b>Ask about your WhatsApp assistant, tools or company knowledge. Your conversation is saved for next time.</div>';
+    return;
+  }
+  box.innerHTML=CHAT.map(it=>it.role==='user'
+    ?`<div class="crow user"><div class="avatar">You</div><div class="bubble">${esc(it.text)}</div></div>`
+    :`<div class="crow assistant"><div class="avatar">D</div><div class="bubble">${esc(it.text)}${callsFor(it)}</div></div>`
+  ).join('')+(ASKING?'<div class="crow assistant"><div class="avatar">D</div><div class="bubble"><span class="typing-dots"><span></span><span></span><span></span></span></div></div>':'');
+  box.scrollTop=box.scrollHeight;
 }
 function renderProfile(){
   const P=S.profile||{};
@@ -350,14 +416,24 @@ $('#kbUpload').onclick=async()=>{
 $('#kbSearch').onclick=async()=>{
   const q=$('#kbQ').value.trim();if(!q)return toast('Enter a query');
   try{const r=await api('/knowledge/search',{query:q});$('#kbResults').innerHTML=(r.chunks||[]).map(c=>`<div class="item"><div><b>${esc(c.title)}</b> <span class="tag n">score ${(c.score||0).toFixed(2)}</span><small>${esc(c.text||'').slice(0,200)}${c.text&&c.text.length>200?'…':''}</small></div></div>`).join('')||'<p class="sub">No matching chunks.</p>'}catch(e){$('#kbResults').textContent=e.message}}
-$('#ask').onclick=async()=>{const q=$('#qIn').value.trim();if(!q)return;const c=$('#chat');c.insertAdjacentHTML('beforeend',`<div class="m me">${esc(q)}</div>`);$('#qIn').value='';
-  let o;try{o=await api('/ask',{text:q})}catch(e){o={answer:demo||/fetch/i.test(e.message)?'Preview mode: connect the server to get real answers.':e.message,steps:[]}}
-  (o.steps||[]).forEach(s=>c.insertAdjacentHTML('beforeend',`<div class="call">${esc(s.tool)}(${esc(JSON.stringify(s.args))}) ${s.ok?'done':'failed'} in ${esc(s.ms)} ms</div>`));
-  const R=o.retrieved||{};if((R.tools&&R.tools.length)||(R.chunks&&R.chunks.length)){
-    c.insertAdjacentHTML('beforeend',`<div class="call">Retrieved tools: ${esc((R.tools||[]).join(', '))||'none'}&nbsp;|&nbsp;Chunks: ${esc((R.chunks||[]).map(x=>x.title).join(', '))||'none'}</div>`);
-  }
-  c.insertAdjacentHTML('beforeend',`<div class="m">${esc(o.answer)}</div>`);load()};
-$('#qIn').onkeydown=e=>{if(e.key==='Enter')$('#ask').click()};
+async function sendAsk(){
+  const inp=$('#qIn'),q=inp.value.trim();if(!q||ASKING)return;
+  inp.value='';inp.style.height='auto';ASKING=true;$('#ask').disabled=true;
+  CHAT.push({role:'user',text:q,at:Date.now()/1000});renderChat();saveLocalChat();
+  let o,ok=true;try{o=await api('/ask',{text:q})}catch(e){ok=false;o={answer:demo||/fetch|Load failed|Network/i.test(e.message)?'Preview mode: connect the server to get real answers.':e.message,steps:[],retrieved:{}}}
+  CHAT.push({role:'assistant',text:o.answer||'',steps:o.steps||[],retrieved:o.retrieved||{},at:Date.now()/1000});
+  ASKING=false;$('#ask').disabled=false;renderChat();saveLocalChat();
+  if(ok)await load();else render();
+}
+$('#ask').onclick=sendAsk;
+$('#qIn').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendAsk()}};
+$('#qIn').oninput=e=>{e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,160)+'px'};
+$('#chatClear').onclick=async()=>{
+  if(!confirm('Start a new chat? This clears your saved conversation.'))return;
+  CHAT=[];saveLocalChat();renderChat();
+  if(demo)return toast('New chat started');
+  try{await api('/chat/clear',{});toast('New chat started')}catch(e){toast(e.message)}
+};
 form();load();const path=(location.pathname||'/').replace(/\/+$/, '');const parts=path.split('/').filter(Boolean);const page=parts[parts.length-1];const byPath={dash:'dash','':'dash',profile:'profile',knowledge:'knowledge',mcp:'mcp',link:'link',chat:'chat',settings:'set'};if(byPath[page]&&$(byPath[page]))show(byPath[page]);window.addEventListener('popstate',()=>{const p2=(location.pathname||'/').replace(/\/+$/,'');const parts2=p2.split('/').filter(Boolean);const page2=parts2[parts2.length-1];if(byPath[page2]&&$(byPath[page2]))show(byPath[page2]);});
 </script>
 {% endblock %}

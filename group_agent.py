@@ -179,6 +179,7 @@ def default_tenant(uid: str) -> Dict[str, Any]:
             "perGroup": 60,
         },
         "activity": [],
+        "chatHistory": [],
         "stats": {"questions": 0, "toolCalls": 0},
         "groupMessages": [],
         "sentIds": [],
@@ -2563,6 +2564,7 @@ def _state_payload(uid: str, user: Dict[str, Any], tenant: Dict[str, Any], heade
             "perGroup": int(model_cfg.get("perGroup") or 60),
         },
         "activity": list(tenant.get("activity") or [])[:20],
+        "chatHistory": list(tenant.get("chatHistory") or [])[-200:],
         "stats": {
             "questions": int((tenant.get("stats") or {}).get("questions") or 0),
             "toolCalls": int((tenant.get("stats") or {}).get("toolCalls") or 0),
@@ -3066,27 +3068,62 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         chunks = retrieve_knowledge(tenant, query)
         return _json_response(200, {"ok": True, "chunks": chunks})
 
+    if route_name == "chat/clear":
+        tenant["chatHistory"] = []
+        save_tenant(uid, tenant)
+        return _json_response(200, {"ok": True, "chatHistory": []})
+
     if route_name == "ask":
         text = str(payload.get("text") or "").strip()
         if not text:
             return _json_response(400, {"ok": False, "error": "text is required"})
         allowed, notice, _ = _rate_allows(tenant, uid, "__ask__")
         if not allowed:
+            notice_text = notice or "Hourly question limit reached. Please try again later."
+            history = tenant.setdefault("chatHistory", [])
+            if not isinstance(history, list):
+                history = tenant["chatHistory"] = []
+            history.append({"role": "user", "text": text, "at": time.time()})
+            history.append({"role": "assistant", "text": notice_text, "steps": [], "retrieved": {}, "at": time.time()})
+            del history[:-200]
             save_tenant(uid, tenant)
-            return _json_response(200, {"answer": notice or "Hourly question limit reached. Please try again later.", "steps": []})
+            return _json_response(200, {"answer": notice_text, "steps": []})
+        history = tenant.setdefault("chatHistory", [])
+        if not isinstance(history, list):
+            history = tenant["chatHistory"] = []
+        prior_context = [
+            {
+                "senderName": "Owner" if item.get("role") == "user" else "Assistant",
+                "text": str(item.get("text") or ""),
+            }
+            for item in history[-12:]
+            if isinstance(item, dict) and str(item.get("text") or "").strip()
+        ]
+        user_entry = {"role": "user", "text": text, "at": time.time()}
+        history.append(user_entry)
         try:
             result = run_agent(
                 tenant, text, user=user,
                 sender_name=user.get("name") or user.get("username") or "owner",
-                context_messages=[], pending_key=f"ask:{uid}",
+                context_messages=prior_context, pending_key=f"ask:{uid}",
                 group_id=None, number=None,
             )
         except AgentError as exc:
+            history.pop()
             save_tenant(uid, tenant)
             return _json_response(400, {"ok": False, "error": str(exc)})
         except Exception as exc:
+            history.pop()
             save_tenant(uid, tenant)
             return _json_response(500, {"ok": False, "error": str(exc)[:200]})
+        history.append({
+            "role": "assistant",
+            "text": str(result.get("answer") or ""),
+            "steps": result.get("steps") or [],
+            "retrieved": result.get("retrieved") or {},
+            "at": time.time(),
+        })
+        del history[:-200]
         activity = tenant.setdefault("activity", [])
         activity.insert(0, {
             "who": user.get("name") or user.get("username") or "Owner",
