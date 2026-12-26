@@ -1,0 +1,37 @@
+{% extends "pages/console_base.html" %}
+{% block title %}Gmail · DAM{% endblock %}
+{% block page_title %}Gmail{% endblock %}
+{% block page_key %}gmail{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>Gmail</h1><p>Review permissions and connect an inbox for your assistant.</p></div></div>
+<div class="page-content">
+  <section class="card content-card">
+    <h2>Gmail connection</h2>
+    <span class="badge dot" id="gmailStatusBadge">Checking…</span>
+    <div class="row spread"><p>Enable Gmail tools for your assistant.</p><label class="switch"><input type="checkbox" id="gmailEnabled" role="switch" aria-label="Enable Gmail tools"><span aria-hidden="true"></span></label></div>
+    <div class="actions">
+      <button class="button primary" type="button" id="gmailConnect">Connect Gmail account</button>
+      <a class="button secondary" href="/console/consent">Review OAuth consent</a>
+    </div>
+    <p class="reply" id="gmailMsg" role="status" hidden></p>
+    <div id="gmailAccounts"></div>
+  </section>
+
+  <section class="card content-card">
+    <h2>Google OAuth credentials</h2>
+    <p class="muted">Used only when the deployment does not already provide Google OAuth credentials. Saved encrypted for this workspace.</p>
+    <form class="grid-2" id="gmailCredsForm">
+      <label class="field">Client ID<input type="text" id="gmailClientId" placeholder="…apps.googleusercontent.com" autocomplete="off"></label>
+      <label class="field">Client secret<input type="password" id="gmailClientSecret" placeholder="GOCSPX-…" autocomplete="off"></label>
+      <div class="actions" style="grid-column:1 / -1"><button class="button secondary" type="submit">Save credentials</button></div>
+    </form>
+    <p class="reply" id="gmailCredsMsg" role="status" hidden></p>
+  </section>
+
+  <section class="card content-card">
+    <h2>Agents with Gmail access</h2>
+    <div id="gmailAgents" class="actions"></div>
+  </section>
+  <div class="actions"><a class="button secondary" href="/console/tools">Back: Tools</a><a class="button primary" href="/console/access">Next: Access control</a></div>
+</div>
+{% endblock %}

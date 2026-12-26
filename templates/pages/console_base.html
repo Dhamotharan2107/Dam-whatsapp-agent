@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}{% block page_title %}Workspace{% endblock %} · DAM{% endblock %}
+{% block extra_head %}
+<link rel="stylesheet" href="/styles.css">
+{% endblock %}
+{% block body_attrs %} class="console" data-page="{% block page_key %}{% endblock %}"{% endblock %}
+{% block content %}
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><symbol id="icon-home" viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v10h-6v-6H9v6H3z"/></symbol><symbol id="icon-chat" viewBox="0 0 24 24"><path d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-3.8-.9L3 20.5l1.4-4.7A8.5 8.5 0 1 1 20.5 11.5ZM8 11.5h.01m4 0h.01m4 0h.01"/></symbol><symbol id="icon-group" viewBox="0 0 24 24"><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-15a3 3 0 0 1 0 6m4 9v-2a4 4 0 0 0-3-3.9M12 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></symbol><symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></symbol><symbol id="icon-building" viewBox="0 0 24 24"><path d="M3 21h18M5 21V5l10-2v18m0-11h4v11M9 8h2m-2 4h2m-2 4h2"/></symbol><symbol id="icon-book" viewBox="0 0 24 24"><path d="M12 6v15m0-15C8 3 5 3 2 4v15c3-1 6-1 10 2 4-3 7-3 10-2V4c-3-1-6-1-10 2Z"/></symbol><symbol id="icon-sparkle" viewBox="0 0 24 24"><path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2Zm7 1v4m-2-2h4"/></symbol><symbol id="icon-plug" viewBox="0 0 24 24"><path d="m12 3 4 4m1-3 3 3m-2 2 3 3M9 5l10 10m-9-9-5 5a4 4 0 0 0 0 6l2 2a4 4 0 0 0 6 0l5-5M6 18l-3 3"/></symbol><symbol id="icon-mail" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M4 7l8 6 8-6"/></symbol><symbol id="icon-shield" viewBox="0 0 24 24"><path d="m12 22 1.4-.7C18 19 20 16 20 11V6l-8-3-8 3v5c0 5 2 8 6.6 10.3L12 22Zm-3-10 2 2 4-4"/></symbol><symbol id="icon-link" viewBox="0 0 24 24"><path d="M10 14l4-4m-6 6-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0m2 6a3 3 0 0 0 4 0l4-4a3 3 0 0 0-4-4l-1 1"/></symbol><symbol id="icon-activity" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol><symbol id="icon-send" viewBox="0 0 24 24"><path d="M22 2 15 22l-4-9-9-4 20-7ZM22 2 11 13"/></symbol><symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol><symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol><symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol><symbol id="icon-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="icon-more" viewBox="0 0 24 24"><path d="M5 12h.01m7 0h.01m7 0h.01"/></symbol><symbol id="icon-user" viewBox="0 0 24 24"><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></symbol><symbol id="icon-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3Zm8 0v5h4M9 12h6m-6 4h6"/></symbol><symbol id="icon-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Zm0 6v4m0 3h.01"/></symbol></svg>
+<a class="skip-link" href="#main-content">Skip to content</a>
+<span class="sr-only" aria-hidden="true">Workspace overview</span>
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-brand"><a class="brand" href="/" aria-label="DAM home"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#icon-chat"></use></svg></span><span class="brand-text">DAM<b>.</b></span></a></div>
+  <div class="workspace row"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#icon-building"></use></svg></span><span class="workspace-copy"><strong data-workspace>Workspace</strong><small data-plan>Loading…</small></span></div>
+  <nav class="side-links" aria-label="Console navigation">
+    <div class="side-group"><p>Workspace</p>
+      <a class="side-link" href="/console" data-nav="/console" title="Overview" aria-label="Overview"><svg class="icon" aria-hidden="true"><use href="#icon-home"></use></svg><span class="side-label">Overview</span></a>
+      <a class="side-link" href="/console/whatsapp" data-nav="/console/whatsapp" title="WhatsApp connection" aria-label="WhatsApp connection"><svg class="icon" aria-hidden="true"><use href="#icon-chat"></use></svg><span class="side-label">WhatsApp connection</span></a>
+      <a class="side-link" href="/console/groups" data-nav="/console/groups" title="Groups" aria-label="Groups"><svg class="icon" aria-hidden="true"><use href="#icon-group"></use></svg><span class="side-label">Groups</span></a>
+      <a class="side-link" href="/console/private" data-nav="/console/private" title="Private chat" aria-label="Private chat"><svg class="icon" aria-hidden="true"><use href="#icon-mail"></use></svg><span class="side-label">Private chat</span></a>
+    </div>
+    <div class="side-group"><p>Assistant</p>
+      <a class="side-link" href="/console/model" data-nav="/console/model" title="Model settings" aria-label="Model settings"><svg class="icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span class="side-label">Model settings</span></a>
+      <a class="side-link" href="/console/business" data-nav="/console/business" title="Business profile" aria-label="Business profile"><svg class="icon" aria-hidden="true"><use href="#icon-building"></use></svg><span class="side-label">Business profile</span></a>
+      <a class="side-link" href="/console/knowledge" data-nav="/console/knowledge" title="Knowledge base" aria-label="Knowledge base"><svg class="icon" aria-hidden="true"><use href="#icon-book"></use></svg><span class="side-label">Knowledge base</span></a>
+      <a class="side-link" href="/console/test" data-nav="/console/test" title="Test assistant" aria-label="Test assistant"><svg class="icon" aria-hidden="true"><use href="#icon-sparkle"></use></svg><span class="side-label">Test assistant</span></a>
+    </div>
+    <div class="side-group"><p>Integrations</p>
+      <a class="side-link" href="/console/tools" data-nav="/console/tools" title="MCP &amp; REST tools" aria-label="MCP &amp; REST tools"><svg class="icon" aria-hidden="true"><use href="#icon-plug"></use></svg><span class="side-label">MCP &amp; REST tools</span></a>
+      <a class="side-link" href="/console/gmail" data-nav="/console/gmail" title="Gmail" aria-label="Gmail"><svg class="icon" aria-hidden="true"><use href="#icon-mail"></use></svg><span class="side-label">Gmail</span></a>
+      <a class="side-link" href="/console/access" data-nav="/console/access" title="Access control" aria-label="Access control"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg><span class="side-label">Access control</span></a>
+      <a class="side-link" href="/console/client" data-nav="/console/client" title="AI client link" aria-label="AI client link"><svg class="icon" aria-hidden="true"><use href="#icon-link"></use></svg><span class="side-label">AI client link</span></a>
+    </div>
+    <div class="side-group"><p>Monitoring</p>
+      <a class="side-link" href="/console/activity" data-nav="/console/activity" title="Activity logs" aria-label="Activity logs"><svg class="icon" aria-hidden="true"><use href="#icon-activity"></use></svg><span class="side-label">Activity logs</span></a>
+      <a class="side-link" href="/console/send" data-nav="/console/send" title="Send logs" aria-label="Send logs"><svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg><span class="side-label">Send logs</span></a>
+    </div>
+  </nav>
+  <div class="side-footer"><a href="/console/profile" class="side-link" data-nav="/console/profile" aria-label="Your profile" title="Your profile"><span class="avatar" data-avatar>D</span><span class="side-label" data-account-name>Your profile</span></a></div>
+</aside>
+<div class="console-shell">
+  <header class="topbar">
+    <div class="row"><button class="icon-button desktop-only" data-sidebar type="button" aria-label="Toggle desktop sidebar" aria-controls="sidebar" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#icon-menu"></use></svg></button><span class="muted desktop-only">Workspace /</span><span class="top-title">{% block page_title %}Workspace{% endblock %}</span></div>
+    <div class="row"><span class="badge dot" data-assistant-status>Checking…</span><a class="icon-button desktop-only" href="/console/profile" aria-label="Your profile"><span class="avatar" data-avatar>D</span></a></div>
+  </header>
+  <main class="console-main" id="main-content" tabindex="-1">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<nav class="bottom-nav" aria-label="Mobile navigation">
+  <a class="nav-tab" href="/console" data-nav="/console"><svg class="icon" aria-hidden="true"><use href="#icon-home"></use></svg><span>Home</span></a>
+  <a class="nav-tab" href="/console/whatsapp" data-nav="/console/whatsapp"><svg class="icon" aria-hidden="true"><use href="#icon-chat"></use></svg><span>WhatsApp</span></a>
+  <a class="test-tab" href="/console/test" data-nav="/console/test"><svg class="icon" aria-hidden="true"><use href="#icon-sparkle"></use></svg><span>Test</span></a>
+  <a class="nav-tab" href="/console/tools" data-nav="/console/tools"><svg class="icon" aria-hidden="true"><use href="#icon-plug"></use></svg><span>Tools</span></a>
+  <button type="button" data-open="more-sheet" aria-haspopup="dialog" aria-controls="more-sheet" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#icon-more"></use></svg><span>More</span></button>
+</nav>
+<dialog id="more-sheet" aria-labelledby="more-sheet-title">
+  <header class="dialog-head"><h2 id="more-sheet-title">More</h2><form method="dialog"><button class="icon-button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg></button></form></header>
+  <nav class="sheet-links" aria-label="More workspace pages">
+    <a href="/console/model" data-nav="/console/model"><svg class="icon" aria-hidden="true"><use href="#icon-settings"></use></svg>Model settings</a>
+    <a href="/console/business" data-nav="/console/business"><svg class="icon" aria-hidden="true"><use href="#icon-building"></use></svg>Business profile</a>
+    <a href="/console/knowledge" data-nav="/console/knowledge"><svg class="icon" aria-hidden="true"><use href="#icon-book"></use></svg>Knowledge base</a>
+    <a href="/console/gmail" data-nav="/console/gmail"><svg class="icon" aria-hidden="true"><use href="#icon-mail"></use></svg>Gmail</a>
+    <a href="/console/access" data-nav="/console/access"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg>Access control</a>
+    <a href="/console/client" data-nav="/console/client"><svg class="icon" aria-hidden="true"><use href="#icon-link"></use></svg>AI client link</a>
+    <a href="/console/activity" data-nav="/console/activity"><svg class="icon" aria-hidden="true"><use href="#icon-activity"></use></svg>Activity logs</a>
+    <a href="/console/profile" data-nav="/console/profile"><svg class="icon" aria-hidden="true"><use href="#icon-user"></use></svg>Profile</a>
+    <a href="/console/groups" data-nav="/console/groups"><svg class="icon" aria-hidden="true"><use href="#icon-group"></use></svg>Groups</a>
+    <a href="/console/private" data-nav="/console/private"><svg class="icon" aria-hidden="true"><use href="#icon-mail"></use></svg>Private chat</a>
+    <a href="/console/send" data-nav="/console/send"><svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg>Send logs</a>
+  </nav>
+  <div class="actions" style="margin-top:14px"><button class="button secondary" type="button" data-logout>Log out</button></div>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+{% endblock %}
+{% block scripts %}
+<script src="/auth.js"></script>
+<script type="module" src="/app.js"></script>
+{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "pages/console_base.html" %}
+{% block title %}Test assistant · DAM{% endblock %}
+{% block page_title %}Test assistant{% endblock %}
+{% block page_key %}test{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>Test assistant</h1><p>Try a question in a sandbox and inspect the sources and tools used.</p></div><button class="button secondary" type="button" id="newChat">New chat</button></div>
+<div class="page-content">
+  <section class="card content-card">
+    <div class="row spread wrap"><h2>Sandbox conversation</h2><span class="badge blue dot">No WhatsApp messages sent</span></div>
+    <p class="muted" id="testHint">The assistant uses your model, knowledge and connected tools.</p>
+    <div class="chat-thread" id="chatThread"></div>
+    <form class="chat-compose" id="chatForm">
+      <textarea id="chatInput" rows="1" placeholder="Ask a question…" required></textarea>
+      <button class="button primary" type="submit" id="chatSend">Send <svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg></button>
+    </form>
+  </section>
+
+  <section class="card content-card" id="responseDetails">
+    <h2>Latest response details</h2>
+    <div class="tabs" role="tablist" aria-label="Response details">
+      <button type="button" role="tab" id="sources-tab" aria-selected="true" aria-controls="sources">Sources</button>
+      <button type="button" role="tab" id="tools-tab" aria-selected="false" aria-controls="tools-used" tabindex="-1">Tools used</button>
+    </div>
+    <div role="tabpanel" id="sources" aria-labelledby="sources-tab" tabindex="0"><p class="muted">Ask a question to see the knowledge sources used.</p></div>
+    <div role="tabpanel" id="tools-used" aria-labelledby="tools-tab" tabindex="0" hidden><p class="muted">Ask a question to see the tools called.</p></div>
+  </section>
+  <div class="actions"><a class="button secondary" href="/console/knowledge">Back: Knowledge base</a><a class="button primary" href="/console/tools">Next: MCP &amp; REST tools</a></div>
+</div>
+{% endblock %}

@@ -2360,9 +2360,10 @@ def _mentions_bot(tenant: Dict[str, Any], parsed: Dict[str, Any]) -> bool:
     bot_digits = [_digits(x) for x in bot_ids if _digits(x)]
     if mentions:
         if not bot_digits:
-            # Without a configured number any explicit mention is the best
-            # signal we have (payload shapes vary across WaGate versions).
-            return True
+            # If the bot number is not configured, do not trigger on mere
+            # payload mentions – the user must set WA_BOT_NUMBER or the
+            # tenant's whatsapp.botNumber for mention‑based replies.
+            return False
         for mention in mentions:
             md = _digits(mention)
             for bd in bot_digits:
@@ -3350,7 +3351,7 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
 
     if route_name == "profile" and method == "POST":
         profile = tenant.setdefault("profile", {})
-        for field in ("companyName", "industry", "description", "whatDoes", "timezone", "currency", "locale", "tone"):
+        for field in ("companyName", "industry", "website", "description", "whatDoes", "timezone", "currency", "locale", "tone"):
             if field in payload:
                 profile[field] = str(payload.get(field) or "")[:2000]
         if "glossary" in payload and isinstance(payload.get("glossary"), list):
@@ -3361,6 +3362,14 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
             profile["glossary"] = clean[:200]
         if "defaults" in payload and isinstance(payload.get("defaults"), dict):
             profile["defaults"] = {str(k)[:120]: str(v)[:500] for k, v in payload["defaults"].items() if v}
+        save_tenant(uid, tenant)
+        return _json_response(200, {"ok": True, "profile": profile})
+
+    if route_name == "account" and method == "POST":
+        profile = tenant.setdefault("profile", {})
+        for field in ("name", "email", "phone"):
+            if field in payload:
+                profile[field] = str(payload.get(field) or "")[:2000]
         save_tenant(uid, tenant)
         return _json_response(200, {"ok": True, "profile": profile})
 

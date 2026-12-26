@@ -1,0 +1,19 @@
+{% extends "pages/console_base.html" %}
+{% block title %}OAuth consent · DAM{% endblock %}
+{% block page_title %}OAuth consent{% endblock %}
+{% block page_key %}consent{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>OAuth consent</h1><p>Review the requested permissions before connecting Gmail.</p></div></div>
+<div class="page-content">
+  <section class="card content-card">
+    <h2>DAM is requesting Gmail access</h2>
+    <p class="muted" id="consentIntro">Connect a Google account so your assistant can search and read relevant email with your permission.</p>
+    <div class="reply"><strong>View email in the connected inbox</strong><p>Read-only scope. Sending and deleting email are not granted unless you approve them separately.</p></div>
+    <div class="actions">
+      <a class="button secondary" href="/console/gmail">Cancel</a>
+      <button class="button primary" type="button" id="consentAllow">Allow Gmail access</button>
+    </div>
+    <p class="reply" id="consentMsg" role="status" hidden></p>
+  </section>
+</div>
+{% endblock %}

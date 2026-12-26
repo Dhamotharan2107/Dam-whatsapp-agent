@@ -1,0 +1,38 @@
+{% extends "pages/console_base.html" %}
+{% block title %}MCP & REST tools · DAM{% endblock %}
+{% block page_title %}MCP &amp; REST tools{% endblock %}
+{% block page_key %}tools{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>MCP &amp; REST tools</h1><p>Manage the capabilities your assistant can call through MCP and REST.</p></div></div>
+<div class="page-content">
+  <section class="card content-card">
+    <h2>Connected tools</h2>
+    <div class="row spread wrap">
+      <label class="field search">Search tools<input type="search" id="toolSearch" placeholder="Search tools"></label>
+      <button class="button primary" type="button" data-open="add-tool" aria-controls="add-tool" aria-haspopup="dialog" aria-expanded="false">Add tool</button>
+    </div>
+    <div id="tool-list"><p class="muted">Loading tools…</p></div>
+  </section>
+  <div class="actions"><a class="button secondary" href="/console/test">Back: Test assistant</a><a class="button primary" href="/console/access">Next: Access control</a></div>
+
+  <dialog id="add-tool" aria-labelledby="add-tool-title" class="dialog-wide">
+    <header class="dialog-head"><h2 id="add-tool-title">Add a tool</h2><form method="dialog"><button class="icon-button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg></button></form></header>
+    <form class="stack" id="addToolForm">
+      <div class="grid-2">
+        <label class="field">Connection name<input type="text" id="toolName" placeholder="Property listings" required></label>
+        <label class="field">Protocol<select id="toolTransport"><option value="http">MCP · HTTP</option><option value="sse">MCP · SSE</option><option value="rest">REST API</option><option value="stdio">MCP · stdio (self-hosted)</option></select></label>
+      </div>
+      <label class="field" id="toolUrlBox">Server URL<input type="url" id="toolUrl" placeholder="https://mcp.example.com/mcp"></label>
+      <label class="field" id="toolCmdBox" hidden>Command<input type="text" id="toolCmd" placeholder="npx -y @modelcontextprotocol/server-…"></label>
+      <label class="field" id="toolEndpointsBox" hidden>REST endpoints (JSON)<textarea id="toolEndpoints" rows="3" placeholder='[{"name":"list_properties","method":"GET","path":"/properties"}]'></textarea></label>
+      <div class="grid-2">
+        <label class="field">Authentication<select id="toolAuth"><option value="none">None</option><option value="bearer">Bearer token</option><option value="oauth">OAuth / access token</option></select></label>
+        <label class="field">Token / access token<input type="password" id="toolToken" placeholder="Optional" autocomplete="off"></label>
+      </div>
+      <label class="check-row"><input type="checkbox" id="toolReadOnly" checked> Read-only tool (turns off write actions)</label>
+      <div class="actions"><button class="button primary" type="submit">Add connection</button></div>
+    </form>
+    <p class="reply" id="toolNote" role="status" hidden></p>
+  </dialog>
+</div>
+{% endblock %}

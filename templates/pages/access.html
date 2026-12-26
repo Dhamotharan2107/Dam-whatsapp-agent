@@ -1,0 +1,33 @@
+{% extends "pages/console_base.html" %}
+{% block title %}Access control · DAM{% endblock %}
+{% block page_title %}Access control{% endblock %}
+{% block page_key %}access{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>Access control</h1><p>Review who can manage your workspace and what each conversation can access.</p></div></div>
+<div class="page-content">
+  <section class="card content-card">
+    <h2>Workspace access</h2>
+    <div class="list-row"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#icon-user"></use></svg></span><div class="grow"><strong id="ownerName">Loading…</strong><p class="muted" id="ownerEmail"></p></div><span class="badge blue">Owner</span></div>
+    <p class="muted" id="workspacePlan"></p>
+  </section>
+
+  <section class="card content-card">
+    <h2>Allowed sources per group</h2>
+    <p class="muted">Comma-separated tool names or source ids. Use <code>*</code> for all sources, or leave blank for none.</p>
+    <div id="groupSources"></div>
+  </section>
+
+  <section class="card content-card">
+    <h2>Allowed sources per number</h2>
+    <p class="muted">Controls which tools the assistant may use when replying to a private number.</p>
+    <div id="numberSources"></div>
+  </section>
+
+  <section class="card content-card">
+    <h2>Connected AI clients</h2>
+    <p class="muted">External apps that have authorized access to your MCP link.</p>
+    <div id="accessClients"></div>
+  </section>
+  <div class="actions"><a class="button secondary" href="/console/groups">Manage groups</a><a class="button primary" href="/console/client">Next: AI client link</a></div>
+</div>
+{% endblock %}

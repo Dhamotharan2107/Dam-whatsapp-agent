@@ -1,0 +1,34 @@
+{% extends "pages/console_base.html" %}
+{% block title %}Model settings · DAM{% endblock %}
+{% block page_title %}Model settings{% endblock %}
+{% block page_key %}model{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>Model settings</h1><p>Set the model credentials, instructions and boundaries for your assistant.</p></div></div>
+<div class="page-content">
+  <section class="card content-card">
+    <h2>Assistant configuration</h2>
+    <span class="badge dot" id="modelStatusBadge">Checking…</span>
+    <form class="stack" id="modelForm">
+      <div class="grid-2">
+        <label class="field">Model name<input type="text" name="model" id="modelName" placeholder="nvidia/nemotron-3.5-lightning-30b-a3b" required></label>
+        <label class="field">API key<input type="password" name="api_key" id="modelKey" placeholder="nvapi-…" autocomplete="off"></label>
+      </div>
+      <p class="muted" id="modelKeyHint">Your API key is encrypted before it is stored.</p>
+      <div class="chips" aria-label="Prompt presets">
+        <button class="chip" type="button" data-prompt-preset="support">Support assistant</button>
+        <button class="chip" type="button" data-prompt-preset="leader">Team leader</button>
+        <button class="chip" type="button" data-prompt-preset="personal">Personal assistant</button>
+      </div>
+      <label class="field">System prompt<textarea name="prompt" id="modelPrompt" rows="5" placeholder="You are the assistant for…"></textarea></label>
+      <div class="grid-2">
+        <label class="field">Write actions<select name="confirm" id="modelConfirm"><option value="ask">Confirm before writes</option><option value="off">Run writes automatically</option></select></label>
+        <label class="field">Requests per person / hour<input type="number" name="perPerson" id="modelPerPerson" min="1" value="20" required></label>
+      </div>
+      <label class="field">Requests per group / hour<input type="number" name="perGroup" id="modelPerGroup" min="1" value="60" required></label>
+      <div class="actions"><button class="button primary" type="submit">Save settings</button></div>
+    </form>
+    <p class="reply" id="modelMsg" role="status" hidden></p>
+  </section>
+  <div class="actions"><a class="button secondary" href="/console/private">Back: Private chat</a><a class="button primary" href="/console/business">Next: Business profile</a></div>
+</div>
+{% endblock %}

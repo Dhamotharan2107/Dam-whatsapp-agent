@@ -1,0 +1,58 @@
+{% extends "pages/console_base.html" %}
+{% block title %}Knowledge base · DAM{% endblock %}
+{% block page_title %}Knowledge base{% endblock %}
+{% block page_key %}knowledge{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>Knowledge base</h1><p>Manage the reference material your assistant can use in its answers.</p></div></div>
+<div class="page-content">
+  <section class="card content-card">
+    <div class="row spread wrap"><h2>Documents</h2><span class="badge blue" id="knowledgeCount">0 chunks</span></div>
+    <label class="field search">Search documents<input type="search" id="knowledgeSearch" placeholder="Search documents"></label>
+    <div class="actions">
+      <button class="button secondary" type="button" data-open="manual-doc" aria-controls="manual-doc" aria-haspopup="dialog" aria-expanded="false">Add text</button>
+      <button class="button primary" type="button" data-open="upload" aria-controls="upload" aria-haspopup="dialog" aria-expanded="false">Upload files</button>
+    </div>
+    <p class="muted">Upload PDF, TXT, Markdown or DOCX files. Text is split into searchable chunks.</p>
+    <div id="docs"><p class="muted">Loading knowledge…</p></div>
+  </section>
+
+  <section class="card content-card">
+    <h2>Ask about your knowledge</h2>
+    <p class="muted">Ask a question to test retrieval and the assistant’s answer.</p>
+    <form class="kb-ask-row" id="knowledgeAskForm">
+      <input id="knowledgeAskInput" placeholder="What should I tell a buyer about booking a viewing?" required>
+      <button class="button primary" type="submit">Ask</button>
+    </form>
+    <div class="chips">
+      <button class="chip" type="button" data-ask="Summarize the most important information.">Summarize</button>
+      <button class="chip" type="button" data-ask="What are your opening hours?">Hours</button>
+      <button class="chip" type="button" data-ask="How can someone contact the team?">Contact</button>
+    </div>
+    <div id="knowledgeAnswer"></div>
+  </section>
+
+  <div class="actions"><a class="button secondary" href="/console/whatsapp">Back: WhatsApp</a><a class="button primary" href="/console/test">Next: Test assistant</a></div>
+
+  <dialog id="upload" aria-labelledby="upload-title">
+    <header class="dialog-head"><h2 id="upload-title">Upload documents</h2><form method="dialog"><button class="icon-button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg></button></form></header>
+    <form class="stack" id="uploadForm">
+      <label class="field">Choose files<input type="file" id="uploadFiles" accept=".pdf,.txt,.md,.docx" multiple required></label>
+      <div class="actions"><button class="button primary" type="submit">Upload &amp; index</button></div>
+    </form>
+    <p class="reply" id="uploadNote" role="status" hidden></p>
+  </dialog>
+
+  <dialog id="manual-doc" aria-labelledby="manual-title" class="dialog-wide">
+    <header class="dialog-head"><h2 id="manual-title">Add text to knowledge</h2><form method="dialog"><button class="icon-button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#icon-close"></use></svg></button></form></header>
+    <form class="stack" id="manualDocForm">
+      <div class="grid-2">
+        <label class="field">Title<input type="text" id="manualTitle" placeholder="Viewing guide" required></label>
+        <label class="field">Source<input type="text" id="manualSource" placeholder="pasted"></label>
+      </div>
+      <label class="field">Text<textarea id="manualText" rows="6" placeholder="Paste the information your assistant should know…" required></textarea></label>
+      <div class="actions"><button class="button primary" type="submit">Add to knowledge</button></div>
+    </form>
+    <p class="reply" id="manualNote" role="status" hidden></p>
+  </dialog>
+</div>
+{% endblock %}

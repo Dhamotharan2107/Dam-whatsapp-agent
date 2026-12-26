@@ -1,0 +1,23 @@
+{% extends "pages/console_base.html" %}
+{% block title %}Groups · DAM{% endblock %}
+{% block page_title %}Groups{% endblock %}
+{% block page_key %}groups{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>Groups</h1><p>Choose which groups your assistant can respond in. New groups are off by default.</p></div><button class="button secondary" type="button" id="refreshGroups"><svg class="icon" aria-hidden="true"><use href="#icon-activity"></use></svg> Refresh from WaGate</button></div>
+<div class="page-content">
+  <section class="card content-card">
+    <h2>WhatsApp groups</h2>
+    <label class="field search">Search groups<input type="search" id="groupSearch" placeholder="Search groups"></label>
+    <div id="group-list"><p class="muted" id="groupsLoading">Loading groups…</p></div>
+  </section>
+  <section class="card content-card">
+    <h2>Add a group manually</h2>
+    <p class="muted">Use the group JID from WhatsApp (for example <code>1203630…@g.us</code>).</p>
+    <form class="row wrap" id="addGroupForm">
+      <input class="grow" id="newGroupId" placeholder="Group JID" required>
+      <button class="button primary" type="submit">Add group</button>
+    </form>
+  </section>
+  <div class="actions"><a class="button secondary" href="/console/whatsapp">Back to WhatsApp</a><a class="button primary" href="/console/access">Configure access sources</a></div>
+</div>
+{% endblock %}

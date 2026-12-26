@@ -1,0 +1,36 @@
+{% extends "pages/console_base.html" %}
+{% block title %}AI client link · DAM{% endblock %}
+{% block page_title %}AI client link{% endblock %}
+{% block page_key %}client{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>AI client link</h1><p>Review or issue a scoped link for an external AI client.</p></div></div>
+<div class="page-content">
+  <section class="card content-card">
+    <h2>Your MCP link</h2>
+    <p class="muted">Add this URL to ChatGPT, Claude or another MCP client. It exposes only the tools you include below.</p>
+    <div class="code-pill"><code id="mcpLinkUrl">Loading…</code><button class="button secondary" type="button" data-copy="mcpLinkUrl">Copy link</button></div>
+    <div class="actions"><button class="button secondary" type="button" id="testMcpLink">Test link</button></div>
+    <p class="reply" id="mcpLinkResult" role="status" hidden></p>
+  </section>
+
+  <section class="card content-card">
+    <h2>AI client permissions</h2>
+    <p class="muted" id="mcpClientSummary">Checking active clients…</p>
+    <div id="mcpClients"></div>
+  </section>
+
+  <section class="card content-card">
+    <h2>WhatsApp built-ins in this link</h2>
+    <div class="row spread"><p>Allow this link to list and send WhatsApp messages.</p><label class="switch"><input type="checkbox" id="mcpWaEnabled" role="switch" aria-label="Allow WhatsApp tools"><span aria-hidden="true"></span></label></div>
+    <div class="row spread"><p>Allow direct private-number messages.</p><label class="switch"><input type="checkbox" id="mcpWaDirect" role="switch" aria-label="Allow direct messages"><span aria-hidden="true"></span></label></div>
+    <div id="mcpWaGroups"></div>
+    <p class="reply" id="mcpWaMsg" role="status" hidden></p>
+  </section>
+
+  <section class="card content-card">
+    <h2>Tool sources in this link</h2>
+    <div id="mcpToolSources"></div>
+  </section>
+  <div class="actions"><a class="button secondary" href="/console/tools">Manage tools</a><a class="button primary" href="/console/activity">Next: Activity logs</a></div>
+</div>
+{% endblock %}

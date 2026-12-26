@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}DAM WhatsApp Agent — Smart WhatsApp Automation{% endblock %}
+{% block title %}DAM WhatsApp Agent — Smartest{% endblock %}
 
 {% block extra_head %}
 <meta name="description" content="Connect WhatsApp, add your AI model and tools, then launch a smart assistant that answers, books and routes conversations — all from one simple dashboard." />
@@ -32,8 +32,8 @@
 <main>
   <section class="hero">
     <div class="container hero-inner">
-      <span class="badge"><span class="badge-dot"></span> AI WhatsApp automation, simplified</span>
-      <h1>Turn WhatsApp into your smartest <span class="accent">customer channel.</span></h1>
+      <span class="badge"><span class="badge-dot"></span> AI FOR BUSINESS WHATSAPP</span>
+      <h1>Turn WhatsApp into your <span class="accent">smartest</span> <span class="accent">customer channel.</span></h1>
       <p class="sub">Connect your WhatsApp gateway, add your AI model and tools, and launch an assistant that answers, books and routes conversations — with no code and no .env files.</p>
       <div class="hero-actions">
         <a href="/register" class="btn btn-primary">Get started free</a>
@@ -74,13 +74,8 @@
             <aside class="preview-side">
               <div class="side-card">
                 <span class="side-label">Active agent</span>
-                <strong>Recruiter Agent</strong>
-                <span class="side-state">● Online</span>
-              </div>
-              <div class="side-card">
-                <span class="side-label">Connections</span>
-                <strong>WaGate · NVIDIA</strong>
-                <span class="side-state ok">● Connected</span>
+                <div class="side-details">
+                  <strong>Recruiter</div>
               </div>
             </aside>
           </div>
@@ -89,21 +84,73 @@
     </div>
   </section>
 
-  <section class="cta-section">
-    <div class="container">
-      <div class="cta-card">
-        <h2>Ready to launch your WhatsApp assistant?</h2>
-        <p>Create your workspace and start replying smarter in minutes.</p>
-        <a href="/register" class="btn">Get started</a>
-      </div>
-    </div>
-  </section>
-</main>
+  <section class="s" id="pricing">
+    <div class="wrap">
+      <div class="head"><h2>Choose how you run it</h2><p class="muted" style="margin:0">Host it yourself for free, or let us run it for you.</p></div>
+      <div class="plans">
+        <div class="plan"><h3>Open source</h3><p class="muted" style="margin:0">For developers who host it themselves.</p>
+          <div class="price">Free</div>
+          <ul><li>Full code on GitHub</li><li>Run it on your own server</li><li>Group assistant and multi-MCP</li><li>Single MCP link</li><li>You handle setup and updates</li></ul>
+          <a class="btn w" id="gh" href="#" target="_blank" rel="noopener">Get the code on GitHub</a></div>
+        <div class="plan hot"><span class="tg">Most chosen</span><h3>Hosted by us</h3><p class="muted" style="margin:0">We set it up and keep it running.</p>
+          <div class="price">₹1,199 <small>per month</small></div><span class="muted" style="font-size:13px">+ ₹5,499 one-time setup fee</span>
+          <ul><li>Setup and WhatsApp linking done for you</li><li>Hosted, with nothing to manage</li><li>Your own single MCP link</li><li>Private chats with an allowed list</li><li>Voice notes and photos</li><li>Updates included</li></ul>
+          <a class="btn p w" href="/register?plan=paid">Start with the hosted plan</a></div>
+        <div class="plan"><h3>Custom</h3><p class="muted" style="margin:0">For larger teams or special needs.</p>
+          <div class="price" style="font-size:30px">Let’s talk</div><span class="muted">Priced to fit your project</span>
+          <ul><li>Your own systems connected</li><li>Private deployment on your cloud</li><li>Custom tools and workflows</li><li>Training for your team</li></ul>
+          <a class="btn w" href="#contact?topic=custom">Contact the admin</a></div>
+      </div></div></section>
 
-<footer class="footer">
-  <div class="container footer-inner">
-    <span>© 2026 DAM WhatsApp Agent</span>
-    <span>Built by Dhamotharan N · <a href="https://dhamotharan.in">dhamotharan.in</a></span>
-  </div>
-</footer>
+      <section class="s"><div class="wrap faq"><h2>Common questions</h2>
+        <details><summary>Will it reply to anyone who messages my number?</summary><p>No. In groups it answers only when tagged or replied to. In private chats it answers only the numbers you add. Everyone else gets no reply.</p></details>
+        <details><summary>Can it change my data?</summary><p>Not unless you allow it. Tools that change data are off by default, and the assistant asks the person to confirm before it runs one.</p></details>
+        <details><summary>What do I need to self-host?</summary><p>A server that runs Python, a database, a WaGate account for WhatsApp, and an NVIDIA API key for the model.</p></details>
+      </div></section>
+
+      <section class="s" style="padding-top:0"><div class="wrap"><div class="cta"><h2 style="color:#fff">Ready to try it with your team?</h2><p>Create an account and connect your first tool today.</p><a class="btn big" href="/register">Get started</a></div></div></section>
+    </div>
+  </main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* Edit this block. Leave a contact empty to hide it. */
+const GITHUB_URL='https://github.com/Dhamotharan2107/Dam-whatsapp-agent';
+const ADMIN_WHATSAPP='';   // digits with country code, for example 919876543210
+const ADMIN_EMAIL='';      // for example hello@yourcompany.com
+const AFTER_LOGIN='/console';
+const SESSION_KEY='wa-auth-v2';
+/* Photos. Swap any URL for your own. If one fails to load, the green panel stays. */
+const IMG={
+ hero:'https://images.unsplash.com/photo-1522071820081-009f0129c71c?auto=format&fit=crop&w=1100&q=70',
+ band:'https://images.unsplash.com/photo-1556761175-5973dc0f32e7?auto=format&fit=crop&w=1100&q=70',
+ side:'https://images.unsplash.com/photo-1551434678-e076c223a692?auto=format&fit=crop&w=1000&q=60',
+ a1:'https://i.pravatar.cc/96?img=47'};
+
+const $=s=>document.querySelector(s);
+document.querySelectorAll('img[data-k]').forEach(i=>{i.src=IMG[i.dataset.k];i.onerror=()=>i.style.visibility='hidden'});
+document.querySelectorAll('[data-bg]').forEach(el=>{const u=IMG[el.data.bg];const t=new Image();t.onload=()=>el.style.backgroundImage=`linear-gradient(0deg,#06382aee,#0a7a5977),url("${u}")`;t.src=u;el.style.backgroundSize='cover';el.style.backgroundPosition='center'});
+let plan='',topic='';
+const session=()=>{try{return JSON.parse(localStorage.getItem(SESSION_KEY)||'null')}catch(e){return null}};
+function route(){
+  const [name,q]=(location.hash.slice(1)||'home').split('?');
+  if(name==='login'||name==='register'){
+    location.replace('/'+name+(q?'?+q':''));
+    return;
+  }
+  const id=name==='contact'?'contact':'home',p=new URLSearchParams(q||'');
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='v-'+id));
+  if(id==='contact'&&p.get('topic'))$('#cTopic').value=p.get('topic');
+  document.title=id==='home'?'DAM WhatsApp Agent: business answers inside WhatsApp':'Contact us | DAM WhatsApp Agent';
+  if(id!=='home')scrollTo(0,0);
+}
+addEventListener('hashchange',route);route();
+if(session()){const a=$('#navLogin');a.textContent='Open dashboard';a.href=AFTER_LOGIN}
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(!g)return;
+  const go=()=>document.getElementById(g.dataset.go).scrollIntoView();
+  if(location.hash&&location.hash!=='#'){location.hash='';setTimeout(go,40)}else go()});
+$('#gh').href=GITHUB_URL;
+</script>
+<script src="/auth.js"></script>
 {% endblock %}

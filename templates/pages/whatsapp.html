@@ -1,0 +1,37 @@
+{% extends "pages/console_base.html" %}
+{% block title %}WhatsApp connection · DAM{% endblock %}
+{% block page_title %}WhatsApp connection{% endblock %}
+{% block page_key %}whatsapp{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>WhatsApp connection</h1><p>Connect a business number and configure how DAM receives WhatsApp messages.</p></div></div>
+<div class="page-content">
+  <section class="card content-card">
+    <h2>Connection details</h2>
+    <span class="badge dot" id="waStatusBadge">Checking…</span>
+    <form class="stack" id="waForm">
+      <label class="field">WaGate API URL<input type="url" name="api_url" id="waUrl" placeholder="https://wagate.opendrap.website/v1" required></label>
+      <div class="grid-2">
+        <label class="field">Device ID<input type="text" name="device_id" id="waDevice" placeholder="Optional device id"></label>
+        <label class="field">Webhook secret<input type="password" name="webhook_secret" id="waSecret" placeholder="whsec_… (optional)" autocomplete="off"></label>
+      </div>
+      <label class="field">API token<input type="password" name="token" id="waToken" placeholder="WaGate bearer token" autocomplete="off"></label>
+      <p class="muted" id="waTokenHint">Your token is encrypted before it is stored.</p>
+      <div class="actions">
+        <button class="button primary" type="submit" id="waSave">Connect device</button>
+        <button class="button secondary" type="button" id="waReset">Reset WaGate</button>
+      </div>
+    </form>
+    <p class="reply" id="waMsg" role="status" hidden></p>
+  </section>
+  <section class="card content-card">
+    <h2>Webhook</h2>
+    <p class="muted">Point WaGate to this unique URL so incoming messages reach your assistant.</p>
+    <div class="code-pill"><code id="waWebhook">Loading…</code><button class="button secondary" type="button" data-copy="waWebhook">Copy URL</button></div>
+  </section>
+  <div class="actions">
+    <a class="button secondary" href="/console/groups">Manage groups</a>
+    <a class="button secondary" href="/console/private">Private chat settings</a>
+    <a class="button primary" href="/console/knowledge">Next: Knowledge base</a>
+  </div>
+</div>
+{% endblock %}

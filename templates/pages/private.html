@@ -1,0 +1,29 @@
+{% extends "pages/console_base.html" %}
+{% block title %}Private chat · DAM{% endblock %}
+{% block page_title %}Private chat{% endblock %}
+{% block page_key %}private{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>Private chat</h1><p>Control who can message your assistant directly on WhatsApp.</p></div></div>
+<div class="page-content">
+  <section class="card content-card">
+    <h2>Direct replies</h2>
+    <div class="row spread"><p>Allow DAM to reply in private WhatsApp chats.</p><label class="switch"><input type="checkbox" id="privateEnabled" role="switch" aria-label="Enable private chat"><span aria-hidden="true"></span></label></div>
+    <div class="warning" id="openAccessWarning"><strong>Open access warning</strong><p>With open access, anyone who knows the business number can message the assistant.</p></div>
+    <div class="row spread"><strong>Open access</strong><label class="switch"><input type="checkbox" id="privateOpen" role="switch" aria-label="Allow open access"><span aria-hidden="true"></span></label></div>
+    <p class="hint" id="privateHint">Open access is active while the allowed-number list is empty.</p>
+    <div class="row spread"><p>Also restrict WhatsApp groups to allowed numbers.</p><label class="switch"><input type="checkbox" id="privateLimitGroups" role="switch" aria-label="Restrict groups"><span aria-hidden="true"></span></label></div>
+  </section>
+  <section class="card content-card">
+    <h2>Allowed numbers</h2>
+    <form class="stack" id="addNumberForm">
+      <div class="grid-2">
+        <label class="field">Phone number<input type="tel" id="numberInput" placeholder="+91 98765 43210" required></label>
+        <label class="field">Name (optional)<input type="text" id="numberName" placeholder="Owner, team member…"></label>
+      </div>
+      <div class="actions"><button class="button primary" type="submit">Add number</button></div>
+    </form>
+    <div id="numbersList"></div>
+  </section>
+  <div class="actions"><a class="button secondary" href="/console/groups">Manage groups</a><a class="button primary" href="/console/model">Next: Model settings</a></div>
+</div>
+{% endblock %}

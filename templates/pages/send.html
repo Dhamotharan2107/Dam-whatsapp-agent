@@ -1,0 +1,15 @@
+{% extends "pages/console_base.html" %}
+{% block title %}Send logs · DAM{% endblock %}
+{% block page_title %}Send logs{% endblock %}
+{% block page_key %}send{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>Send logs</h1><p>Review inbound messages and outbound WhatsApp delivery status.</p></div><button class="button secondary" type="button" id="refreshSend">Refresh</button></div>
+<div class="page-content">
+  <section class="card content-card">
+    <h2>WhatsApp delivery log</h2>
+    <label class="field search">Search log<input type="search" id="sendSearch" placeholder="Search messages or status"></label>
+    <div id="sendLog"><p class="muted">Loading delivery log…</p></div>
+    <div class="actions"><a class="button primary" href="/console/test">Test assistant</a></div>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,43 @@
+{% extends "pages/console_base.html" %}
+{% block title %}Business profile · DAM{% endblock %}
+{% block page_title %}Business profile{% endblock %}
+{% block page_key %}business{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>Business profile</h1><p>Give your assistant the context it needs to speak for your company.</p></div></div>
+<div class="page-content">
+  <section class="card content-card">
+    <h2>Company information</h2>
+    <form class="stack" id="businessForm">
+      <div class="grid-2">
+        <label class="field">Company name<input type="text" name="companyName" id="bizCompany" placeholder="Your company" required></label>
+        <label class="field">Industry<input type="text" name="industry" id="bizIndustry" placeholder="Real estate"></label>
+      </div>
+      <div class="grid-2">
+        <label class="field">Website<input type="url" name="website" id="bizWebsite" placeholder="https://example.com"></label>
+        <label class="field">Tone<select name="tone" id="bizTone"><option value="short">Short &amp; direct</option><option value="friendly">Friendly</option><option value="formal">Formal</option><option value="detailed">Detailed</option></select></label>
+      </div>
+      <label class="field">Company description<textarea name="description" id="bizDescription" rows="3" placeholder="What does your company do?"></textarea></label>
+      <label class="field">What does your assistant help with?<textarea name="whatDoes" id="bizWhatDoes" rows="2" placeholder="Answer product questions, book viewings…"></textarea></label>
+      <div class="grid-2">
+        <label class="field">Timezone<input type="text" name="timezone" id="bizTimezone" placeholder="Asia/Kolkata"></label>
+        <label class="field">Currency<input type="text" name="currency" id="bizCurrency" placeholder="INR"></label>
+      </div>
+      <label class="field">Locale<input type="text" name="locale" id="bizLocale" placeholder="en-IN"></label>
+      <div class="actions"><button class="button primary" type="submit">Save business profile</button></div>
+    </form>
+    <p class="reply" id="businessMsg" role="status" hidden></p>
+  </section>
+
+  <section class="card content-card">
+    <h2>Glossary</h2>
+    <p class="muted">Teach the assistant your internal terms and product names.</p>
+    <div id="glossaryList"></div>
+    <form class="grid-2" id="glossaryForm">
+      <label class="field">Term<input type="text" id="glossaryTerm" placeholder="Site visit" required></label>
+      <label class="field">Meaning<input type="text" id="glossaryMeaning" placeholder="A scheduled property viewing" required></label>
+      <div class="actions" style="grid-column:1 / -1"><button class="button secondary" type="submit">Add term</button></div>
+    </form>
+  </section>
+  <div class="actions"><a class="button secondary" href="/console/model">Back: Model settings</a><a class="button primary" href="/console/whatsapp">Next: Connect WhatsApp</a></div>
+</div>
+{% endblock %}

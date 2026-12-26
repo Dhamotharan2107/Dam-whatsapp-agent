@@ -1,0 +1,15 @@
+{% extends "pages/console_base.html" %}
+{% block title %}Activity logs · DAM{% endblock %}
+{% block page_title %}Activity logs{% endblock %}
+{% block page_key %}activity{% endblock %}
+{% block content %}
+<div class="page-heading row spread wrap"><div><h1>Activity logs</h1><p>Review workspace changes and assistant activity.</p></div><button class="button secondary" type="button" id="refreshActivity">Refresh</button></div>
+<div class="page-content">
+  <section class="card content-card">
+    <h2>Activity history</h2>
+    <label class="field search">Search activity<input type="search" id="activitySearch" placeholder="Search activity"></label>
+    <div id="activity-list"><p class="muted">Loading activity…</p></div>
+  </section>
+  <div class="actions"><a class="button secondary" href="/console/client">Back: AI client link</a><a class="button primary" href="/console/send">Next: Send logs</a></div>
+</div>
+{% endblock %}
