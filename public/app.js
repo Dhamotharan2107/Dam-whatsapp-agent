@@ -186,15 +186,9 @@ function publicKnowledgeDocs(chunks) {
 function cacheState(state) {
   const key = cacheKey(STATE_CACHE_PREFIX);
   if (!key || !state) return;
-  // Keep the cached state small: knowledge text is cached separately as public previews.
-  let copy = state;
   try {
     localStorage.setItem(key, JSON.stringify({ at: Date.now(), state }));
     return;
-  } catch (e) {}
-  try {
-    copy = Object.assign({}, state, { knowledge: [] });
-    localStorage.setItem(key, JSON.stringify({ at: Date.now(), state: copy }));
   } catch (e) {}
   try {
     const knowledgeKey = cacheKey(KNOWLEDGE_CACHE_PREFIX);
