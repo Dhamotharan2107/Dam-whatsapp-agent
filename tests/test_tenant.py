@@ -1610,11 +1610,11 @@ class RegistrationAndContactTests(TenantBase):
         status, headers, landing = self.call("GET", "/")
         self.assertEqual(status, 200)
         self.assertIn("text/html", headers["Content-Type"])
-        self.assertIn("Turn WhatsApp into your team", landing)
+        self.assertIn("Your business,", landing)
         status, headers, app_page = self.call("GET", "/app")
         self.assertEqual(status, 200)
         self.assertIn("text/html", headers["Content-Type"])
-        self.assertIn("smartest", app_page.lower())
+        self.assertIn("workspace overview", app_page.lower())
         self.assertNotEqual(landing, app_page)
 
     def _contact_payload(self, **overrides):

@@ -26,18 +26,21 @@ class DjangoPageTests(unittest.TestCase):
 
     def test_landing_console_and_auth_pages(self):
         cases = {
-            "/": "Turn WhatsApp into your team",
-            "/login": "DAM WhatsApp Agent",
-            "/register": "DAM WhatsApp Agent",
+            "/": "Your business,",
+            "/login": "Welcome back",
+            "/signup": "Create your workspace",
+            "/register": "Create your workspace",
             "/console": "Workspace overview",
-            "/console/knowledge": "Workspace overview",
+            "/console/knowledge": "Knowledge base",
+            "/console/whatsapp": "WhatsApp connection",
             "/console/settings": "Workspace overview",
-            "/profile": "Profile",
-            "/app": "smartest",
-            "/builder": "Redirecting to the new console",
-            "/chat": "Redirecting to Chat",
-            "/dashboard": "Redirecting to the new console",
-            "/multi-mcp": "Redirecting to Multi-MCP",
+            "/overview.html": "Workspace overview",
+            "/profile": "Your profile",
+            "/app": "Workspace overview",
+            "/builder": "Workspace overview",
+            "/chat": "Test assistant",
+            "/dashboard": "Workspace overview",
+            "/multi-mcp": "MCP",
         }
         for path, marker in cases.items():
             with self.subTest(path=path):
@@ -49,11 +52,11 @@ class DjangoPageTests(unittest.TestCase):
                 self.assertIn(marker.lower(), body.lower())
 
     def test_public_assets_are_served_from_the_root(self):
-        css = self.client.get("/landing.css")
+        css = self.client.get("/styles.css")
         self.assertEqual(css.status_code, 200)
         self.assertIn("text/css", css["Content-Type"])
         css.close()
-        js = self.client.get("/auth.js")
+        js = self.client.get("/app.js")
         self.assertEqual(js.status_code, 200)
         self.assertIn("javascript", js["Content-Type"])
         js.close()

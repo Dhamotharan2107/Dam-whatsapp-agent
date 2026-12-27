@@ -80,6 +80,138 @@
   ],
   "rewrites": [
     {
+      "source": "/consent.html",
+      "destination": "/api/index?__orig_path=/consent.html"
+    },
+    {
+      "source": "/consent",
+      "destination": "/api/index?__orig_path=/consent"
+    },
+    {
+      "source": "/send.html",
+      "destination": "/api/index?__orig_path=/send.html"
+    },
+    {
+      "source": "/send",
+      "destination": "/api/index?__orig_path=/send"
+    },
+    {
+      "source": "/activity.html",
+      "destination": "/api/index?__orig_path=/activity.html"
+    },
+    {
+      "source": "/activity",
+      "destination": "/api/index?__orig_path=/activity"
+    },
+    {
+      "source": "/client.html",
+      "destination": "/api/index?__orig_path=/client.html"
+    },
+    {
+      "source": "/client",
+      "destination": "/api/index?__orig_path=/client"
+    },
+    {
+      "source": "/access.html",
+      "destination": "/api/index?__orig_path=/access.html"
+    },
+    {
+      "source": "/access",
+      "destination": "/api/index?__orig_path=/access"
+    },
+    {
+      "source": "/gmail.html",
+      "destination": "/api/index?__orig_path=/gmail.html"
+    },
+    {
+      "source": "/gmail",
+      "destination": "/api/index?__orig_path=/gmail"
+    },
+    {
+      "source": "/tools.html",
+      "destination": "/api/index?__orig_path=/tools.html"
+    },
+    {
+      "source": "/tools",
+      "destination": "/api/index?__orig_path=/tools"
+    },
+    {
+      "source": "/test.html",
+      "destination": "/api/index?__orig_path=/test.html"
+    },
+    {
+      "source": "/test",
+      "destination": "/api/index?__orig_path=/test"
+    },
+    {
+      "source": "/knowledge.html",
+      "destination": "/api/index?__orig_path=/knowledge.html"
+    },
+    {
+      "source": "/knowledge",
+      "destination": "/api/index?__orig_path=/knowledge"
+    },
+    {
+      "source": "/business.html",
+      "destination": "/api/index?__orig_path=/business.html"
+    },
+    {
+      "source": "/business",
+      "destination": "/api/index?__orig_path=/business"
+    },
+    {
+      "source": "/model.html",
+      "destination": "/api/index?__orig_path=/model.html"
+    },
+    {
+      "source": "/model",
+      "destination": "/api/index?__orig_path=/model"
+    },
+    {
+      "source": "/private.html",
+      "destination": "/api/index?__orig_path=/private.html"
+    },
+    {
+      "source": "/private",
+      "destination": "/api/index?__orig_path=/private"
+    },
+    {
+      "source": "/groups.html",
+      "destination": "/api/index?__orig_path=/groups.html"
+    },
+    {
+      "source": "/groups",
+      "destination": "/api/index?__orig_path=/groups"
+    },
+    {
+      "source": "/whatsapp.html",
+      "destination": "/api/index?__orig_path=/whatsapp.html"
+    },
+    {
+      "source": "/whatsapp",
+      "destination": "/api/index?__orig_path=/whatsapp"
+    },
+    {
+      "source": "/overview.html",
+      "destination": "/api/index?__orig_path=/overview.html"
+    },
+    {
+      "source": "/overview",
+      "destination": "/api/index?__orig_path=/overview"
+    },
+    {
+      "source": "/index.html",
+      "destination": "/api/index?__orig_path=/index.html"
+    },
+    {
+      "source": "/signup.html",
+      "destination": "/api/index?__orig_path=/signup.html"
+    },
+    {
+      "source": "/signup",
+      "destination": "/api/index?__orig_path=/signup"
+    },
+    {
       "source": "/",
       "destination": "/api/index?__orig_path=/"
     },

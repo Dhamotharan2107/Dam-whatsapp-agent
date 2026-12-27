@@ -1,75 +1,71 @@
-{% extends "base.html" %}
-
-{% block title %}DAM WhatsApp Agent{% endblock %}
-
-{% block extra_head %}
-<link rel="stylesheet" href="/styles.css">
-{% endblock %}
-
-{% block content %}
-<div class="page-heading row spread wrap home-heading">
-  <div><h1>Turn WhatsApp into your team</h1><p>Get your assistant ready in minutes.</p></div>
-  <a class="button primary" href="/console"><svg class="icon" aria-hidden="true"><use href="#icon-arrow"></use></svg> Get started</a>
-</div>
-
-<div class="dashboard">
-  <section aria-labelledby="hero-title">
-    <div class="hero" style="background:linear-gradient(135deg,#14213d,#1b3473 78%,#2147a1); color:white;">
-      <div class="hero-art" style="opacity:.46"><svg class="icon" aria-hidden="true" style="width:175px;height:110px;top:8px;right:-62px;"><use href="#icon-sparkle"></use></svg></div>
-      <div class="hero-copy">
-        <p class="eyebrow dot">Workspace setup</p>
-        <h2 id="hero-title">Get your assistant ready</h2>
-        <p>Complete these steps to get DAM ready for your business.</p>
-        <label class="progress"><span class="row spread"><span>Setup progress</span><span id="setupProgressText">0 of 4 complete</span></span><progress id="setupProgress" value="0" max="4">0 of 4</progress></label>
-        <a class="button light" id="setupNext" href="/console/business">Continue setup <svg class="icon" aria-hidden="true"><use href="#icon-arrow"></use></svg></a>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#faf8f5">
+  <title>Business WhatsApp assistant · DAM</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/app.js"></script>
+</head>
+<body class="public marketing">
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><symbol id="icon-home" viewBox="0 0 24 24"><path d="M3 10l9-7 9 7v10h-6v-6H9v6H3z"/></symbol><symbol id="icon-chat" viewBox="0 0 24 24"><path d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-3.8-.9L3 20.5l1.4-4.7A8.5 8.5 0 1 1 20.5 11.5ZM8 11.5h.01m4 0h.01m4 0h.01"/></symbol><symbol id="icon-group" viewBox="0 0 24 24"><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2m2-15a3 3 0 0 1 0 6m4 9v-2a4 4 0 0 0-3-3.9M12 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/></symbol><symbol id="icon-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16M8 4v6m8 4v6"/></symbol><symbol id="icon-building" viewBox="0 0 24 24"><path d="M3 21h18M5 21V5l10-2v18m0-11h4v11M9 8h2m-2 4h2m-2 4h2"/></symbol><symbol id="icon-book" viewBox="0 0 24 24"><path d="M12 6v15m0-15C8 3 5 3 2 4v15c3-1 6-1 10 2 4-3 7-3 10-2V4c-3-1-6-1-10 2Z"/></symbol><symbol id="icon-sparkle" viewBox="0 0 24 24"><path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5L12 2Zm7 1v4m-2-2h4"/></symbol><symbol id="icon-plug" viewBox="0 0 24 24"><path d="m12 3 4 4m1-3 3 3m-2 2 3 3M9 5l10 10m-9-9-5 5a4 4 0 0 0 0 6l2 2a4 4 0 0 0 6 0l5-5M6 18l-3 3"/></symbol><symbol id="icon-mail" viewBox="0 0 24 24"><path d="M3 5h18v14H3z M4 7l8 6 8-6"/></symbol><symbol id="icon-shield" viewBox="0 0 24 24"><path d="m12 22 1.4-.7C18 19 20 16 20 11V6l-8-3-8 3v5c0 5 2 8 6.6 10.3L12 22Zm-3-10 2 2 4-4"/></symbol><symbol id="icon-link" viewBox="0 0 24 24"><path d="M10 14l4-4m-6 6-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0m2 6a3 3 0 0 0 4 0l4-4a3 3 0 0 0-4-4l-1 1"/></symbol><symbol id="icon-activity" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol><symbol id="icon-send" viewBox="0 0 24 24"><path d="M22 2 15 22l-4-9-9-4 20-7ZM22 2 11 13"/></symbol><symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol><symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol><symbol id="icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol><symbol id="icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol><symbol id="icon-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol><symbol id="icon-more" viewBox="0 0 24 24"><path d="M5 12h.01m7 0h.01m7 0h.01"/></symbol><symbol id="icon-user" viewBox="0 0 24 24"><path d="M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"/></symbol><symbol id="icon-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3Zm8 0v5h4M9 12h6m-6 4h6"/></symbol><symbol id="icon-alert" viewBox="0 0 24 24"><path d="M12 3 2 20h20L12 3Zm0 6v4m0 3h.01"/></symbol></svg>
+<a class="skip-link" href="#main-content">Skip to content</a>
+<header class="marketing-header">
+  <div class="public-header public-wrap">
+    <a class="brand" href="/" aria-label="DAM home"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#icon-chat"></use></svg></span><span class="brand-text">DAM<b>.</b></span></a>
+    <nav class="marketing-nav" aria-label="Site navigation"><a href="#product">Product</a><a href="#setup">How it works</a><a href="#security">Security</a></nav>
+    <div class="header-actions"><a class="header-login" href="/login">Log in</a><a class="button primary" href="/signup">Get started <svg class="icon" aria-hidden="true"><use href="#icon-arrow"></use></svg></a></div>
+  </div>
+</header>
+<main id="main-content">
+  <section class="marketing-hero">
+    <div class="landing-hero public-wrap">
+      <div class="landing-copy">
+        <span class="hero-label"><span></span> AI FOR BUSINESS WHATSAPP</span>
+        <h1>Your business,<br class="wide-break"> in the <span>chat.</span></h1>
+        <p class="hero-description">Turn your WhatsApp number into a company-aware assistant. DAM answers with your business knowledge, right where your team already works.</p>
+        <div class="actions"><a class="button primary" href="/signup">Start a demo workspace <svg class="icon" aria-hidden="true"><use href="#icon-arrow"></use></svg></a><a class="button hero-secondary" href="/console">Explore console</a></div>
+        <p class="hero-caption"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg> Preview with sample data. No WhatsApp connection required.</p>
+      </div>
+      <div class="product-stage">
+        <div class="stage-label"><span class="row"><i aria-hidden="true"></i> ASSISTANT PREVIEW</span><span>DEMO WORKSPACE</span></div>
+        <figure class="card chat-preview">
+          <figcaption class="chat-top row">
+            <span class="tile green"><svg class="icon" aria-hidden="true"><use href="#icon-group"></use></svg></span>
+            <div class="grow"><h2>Harbour Heights Sales</h2><p>WhatsApp group · 12 members</p></div>
+            <svg class="icon" aria-hidden="true"><use href="#icon-more"></use></svg>
+          </figcaption>
+          <div class="chat-bubbles">
+            <span class="chat-date">Today</span>
+            <div class="bubble"><strong>Alex Morgan</strong><span class="mention">@DAM</span> What should I tell a buyer about booking a viewing?</div>
+            <div class="bubble answer"><strong><svg class="icon" aria-hidden="true"><use href="#icon-sparkle"></use></svg> DAM Assistant</strong>Ask for the property address, preferred times, and a callback number. The Harbour Heights team will confirm availability.</div>
+          </div>
+          <div class="chat-source row"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#icon-book"></use></svg></span><div class="grow"><strong>Harbour Heights Viewing Guide</strong><p class="muted">Company knowledge · Sample source</p></div><span class="badge green">Cited</span></div>
+        </figure>
+        <div class="stage-footer"><span class="row"><svg class="icon" aria-hidden="true"><use href="#icon-chat"></use></svg> WhatsApp</span><span aria-hidden="true" class="stage-line"></span><span class="row"><svg class="icon" aria-hidden="true"><use href="#icon-sparkle"></use></svg> DAM</span><span aria-hidden="true" class="stage-line"></span><span class="row"><svg class="icon" aria-hidden="true"><use href="#icon-book"></use></svg> Knowledge</span></div>
       </div>
     </div>
   </section>
-
-  <section aria-labelledby="status-title">
-    <div class="section-title"><h2 id="status-title">Workspace status</h2><span class="badge blue" id="workspaceBadge">Workspace</span></div>
-    <div class="metrics" tabindex="0" aria-label="Workspace status cards">
-      <a class="metric" href="/console/whatsapp">
-        <div class="row spread"><span class="tile green"><svg class="icon" aria-hidden="true"><use href="#icon-chat"></use></svg></span><span class="badge dot" id="metricWaBadge">Loading</span></div>
-        <p class="muted">WhatsApp connection</p><strong id="metricWaTitle">Checking…</strong><p class="muted" id="metricWaSub">WaGate gateway status</p>
-      </a>
-      <a class="metric" href="/console/groups">
-        <div class="row spread"><span class="tile purple"><svg class="icon" aria-hidden="true"><use href="#icon-group"></use></svg></svg></div>
-        <p class="muted">Enabled groups</p><strong id="metricGroups">0 of 0</strong><p class="muted">Groups managed by DAM</p>
-      </a>
-      <a class="metric" href="/console/private">
-        <div class="row spread"><span class="tile orange"><svg class="icon" aria-hidden="true"><use href="#icon-mail"></use></svg></span><span class="badge dot" id="metricPrivateBadge">Off</span></div>
-        <p class="muted">Private chat</p><strong id="metricPrivateTitle">Disabled</strong><p class="muted" id="metricPrivateSub">Direct replies are turned off</p>
-      </a>
+  <div class="marketing-strip"><ul class="public-wrap"><li><svg class="icon" aria-hidden="true"><use href="#icon-chat"></use></svg> Your WhatsApp number</li><li><svg class="icon" aria-hidden="true"><use href="#icon-book"></use></svg> Your business knowledge</li><li><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg> Your access rules</li></ul></div>
+  <section class="public-wrap public-section" id="product">
+    <p class="section-label">THE PRODUCT</p><h2>Answers your team can trace.</h2><p class="section-description muted">Give DAM the material it needs to answer, then decide where it can respond and what it can do.</p>
+    <div class="feature-grid">
+      <article class="card feature-card feature-lead"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#icon-book"></use></svg></span><h3>Company-aware answers</h3><p class="muted">Add guides and reference documents so your team can see where an answer came from.</p><div class="feature-preview"><span class="row"><svg class="icon" aria-hidden="true"><use href="#icon-file"></use></svg> Viewing guide <span class="badge blue">Source</span></span><span class="row"><svg class="icon" aria-hidden="true"><use href="#icon-plug"></use></svg> Property listings <span class="badge green">Read</span></span></div><a class="text-link" href="/console/test">Try the sandbox <svg class="icon" aria-hidden="true"><use href="#icon-arrow"></use></svg></a></article>
+      <article class="card feature-card"><span class="tile purple"><svg class="icon" aria-hidden="true"><use href="#icon-group"></use></svg></span><h3>Control every conversation</h3><p class="muted">Choose which WhatsApp groups and numbers can reach DAM. New groups and private chat start off.</p><a class="text-link" href="/console/groups">View group controls <svg class="icon" aria-hidden="true"><use href="#icon-arrow"></use></svg></a></article>
+      <article class="card feature-card" id="security"><span class="tile orange"><svg class="icon" aria-hidden="true"><use href="#icon-shield"></use></svg></span><h3>Review actions before they run</h3><p class="muted">Keep credentials hidden, distinguish read tools from write tools, and require confirmation for actions that change data.</p><a class="text-link" href="/console/access">View access controls <svg class="icon" aria-hidden="true"><use href="#icon-arrow"></use></svg></a></article>
     </div>
   </section>
-
-  <section class="stat-strip" aria-label="Assistant usage">
-    <div class="stat"><b id="statQuestions">0</b><span>Questions answered</span></div>
-    <div class="stat"><b id="statTools">0</b><span>Tool calls</span></div>
-    <div class="stat"><b id="statKnowledge">0</b><span>Knowledge chunks</span></div>
-    <div class="stat"><b id="statConnections">0</b><span>Connected tools</span></div>
-  </section>
-
-  <div class="dashboard-columns">
-    <section class="card">
-      <header class="card-head"><div><h2>Setup checklist</h2><p class="muted">Your path to a working assistant.</p></div><span class="badge blue" id="checklistBadge">0 / 4 complete</span></header>
-      <div class="card-body"><ol class="checklist" id="setupChecklist">
-        <li><a href="/console/business"><span class="step-number" data-step="business">1</span><div class="grow"><strong>Complete business profile</strong><p class="muted">Give your assistant context about your company.</p></div><svg class="icon" aria-hidden="true"><use href="#icon-chevron"></use></svg></a></li>
-        <li><a href="/console/whatsapp"><span class="step-number" data-step="whatsapp">2</span><div class="grow"><strong>Connect WhatsApp</strong><p class="muted">Link your business number to DAM.</p></div><svg class="icon" aria-hidden="true"><use href="#icon-chevron"></use></svg></a></li>
-        <li><a href="/console/knowledge"><span class="step-number" data-step="knowledge">3</span><div class="grow"><strong>Add knowledge sources</strong><p class="muted">Upload the documents your assistant should use.</p></div><svg class="icon" aria-hidden="true"><use href="#icon-chevron"></use></svg></a></li>
-        <li><a href="/console/test"><span class="step-number" data-step="test">4</span><div class="grow"><strong>Run your first test</strong><p class="muted">See how your assistant answers a real question.</p></div><svg class="icon" aria-hidden="true"><use href="#icon-chevron"></use></svg></a></li>
-      </ol></div>
-    </section>
-    <section class="card">
-      <header class="card-head"><div><h2>Recent activity</h2><p class="muted">What's happening in your workspace.</p></div><a class="text-link" href="/console/activity">View all <svg class="icon" aria-hidden="true"><use href="#icon-arrow"></use></svg></a></header>
-      <div class="card-body"><ol class="timeline" id="recentActivity"><li><span class="tile"><svg class="icon" aria-hidden="true"><use href="#icon-sparkle"></use></svg></span><div class="grow"><strong>Loading activity…</strong><p class="muted">Fetching your workspace state</p></div></li></ol></div>
-    </section>
-  </div>
-</div>
-{% endblock %}
-
-{% block scripts %}
-<script src="/auth.js"></script>
-<script type="module" src="/app.js"></script>
-{% endblock %}
+  <section class="setup-section" id="setup"><div class="public-wrap public-section">
+    <p class="section-label">HOW IT WORKS</p><h2>From setup to first answer.</h2>
+    <ol class="public-grid setup-steps">
+      <li><span class="step-number">01</span><h3>Connect WhatsApp</h3><p class="muted">Link the business number your team already uses.</p></li>
+      <li><span class="step-number">02</span><h3>Add company knowledge</h3><p class="muted">Give your assistant guides and reference documents it can cite.</p></li>
+      <li><span class="step-number">03</span><h3>Test in a sandbox</h3><p class="muted">Inspect an answer and its sources before enabling chats.</p></li>
+    </ol>
+  </div></section>
+  <section class="public-cta"><div class="public-wrap"><h2>Ready to meet your assistant?</h2><p>Try DAM in the Harbour Heights Realty demo workspace.</p><a class="button light" href="/signup">Create a demo workspace <svg class="icon" aria-hidden="true"><use href="#icon-arrow"></use></svg></a></div></section>
+</main>
+<footer class="public-wrap public-footer"><a class="brand" href="/" aria-label="DAM home"><span class="brand-text">DAM<b>.</b></span></a><p class="muted">Company knowledge, in the chat.</p><a class="text-link" href="/console">Open the demo console <svg class="icon" aria-hidden="true"><use href="#icon-arrow"></use></svg></a></footer>
+</body>
+</html>

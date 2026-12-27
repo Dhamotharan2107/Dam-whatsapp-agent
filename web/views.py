@@ -18,27 +18,28 @@ from django.views.decorators.csrf import csrf_exempt
 _HTML_CACHE_CONTROL = "no-store"
 _API_ERROR = {"ok": False, "error": "not found"}
 
-# clean URL / legacy .html URL -> Django template
-_PAGE_TEMPLATES = {
-    "/": "pages/landing.html",
-    "/landing.html": "pages/landing.html",
-    "/login": "pages/login.html",
-    "/login.html": "pages/login.html",
-    "/register": "pages/register.html",
-    "/console": "pages/console.html",
-    "/console.html": "pages/console.html",
-    "/profile": "pages/profile.html",
-    "/profile.html": "pages/profile.html",
-    "/app": "pages/app.html",
-    "/app.html": "pages/app.html",
-    "/builder": "pages/workflow-builder.html",
-    "/workflow-builder.html": "pages/workflow-builder.html",
-    "/chat": "pages/chat-ui.html",
-    "/chat-ui.html": "pages/chat-ui.html",
-    "/dashboard": "pages/dashboard.html",
-    "/dashboard.html": "pages/dashboard.html",
-    "/multi-mcp": "pages/mcp.html",
-    "/mcp.html": "pages/mcp.html",
+# Console pages that ship their own template under templates/pages/.
+_CONSOLE_PAGES = (
+    "overview", "whatsapp", "groups", "private", "model", "business",
+    "knowledge", "test", "tools", "gmail", "access", "client", "activity",
+    "send", "profile", "consent",
+)
+
+# Legacy clean paths kept as redirects/aliases for the new console pages.
+_LEGACY_ALIASES = {
+    "/app": "pages/overview.html",
+    "/app.html": "pages/overview.html",
+    "/builder": "pages/overview.html",
+    "/workflow-builder": "pages/overview.html",
+    "/workflow-builder.html": "pages/overview.html",
+    "/dashboard": "pages/overview.html",
+    "/dashboard.html": "pages/overview.html",
+    "/chat": "pages/test.html",
+    "/chat-ui": "pages/test.html",
+    "/chat-ui.html": "pages/test.html",
+    "/multi-mcp": "pages/tools.html",
+    "/mcp": "pages/tools.html",
+    "/mcp.html": "pages/tools.html",
 }
 
 
@@ -61,12 +62,35 @@ def _public_dir() -> Path:
 
 
 def page_template_for_path(path: str) -> str | None:
-    """Return the Django template for a page path, or None for an API path."""
+    """Return the Django template for a page path, or None for an API/asset path."""
     clean = (path or "/").split("?", 1)[0].rstrip("/") or "/"
-    if clean in _PAGE_TEMPLATES:
-        return _PAGE_TEMPLATES[clean]
-    if clean == "/console" or clean.startswith("/console/"):
-        return "pages/console.html"
+    lower = clean.lower()
+
+    if lower in ("/", "/index.html", "/landing.html"):
+        return "pages/landing.html"
+    if lower in ("/login", "/login.html"):
+        return "pages/login.html"
+    if lower in ("/signup", "/signup.html", "/register", "/register.html"):
+        return "pages/signup.html"
+    if lower in _LEGACY_ALIASES:
+        return _LEGACY_ALIASES[lower]
+    if lower in ("/console", "/console.html"):
+        return "pages/overview.html"
+    if lower.startswith("/console/"):
+        slug = lower[len("/console/"):].split("/", 1)[0]
+        if slug.endswith(".html"):
+            slug = slug[:-5]
+        if slug in _CONSOLE_PAGES:
+            return f"pages/{slug}.html"
+        return "pages/overview.html"
+
+    name = lower.lstrip("/")
+    if name.endswith(".html"):
+        name = name[:-5]
+    if name in _CONSOLE_PAGES:
+        return f"pages/{name}.html"
+    if name == "landing":
+        return "pages/landing.html"
     return None
 
 
@@ -139,6 +163,12 @@ def _cors_headers() -> dict:
 
 def _not_found() -> HttpResponse:
     return _json_response(_API_ERROR, status=404)
+
+
+def page_request(request) -> HttpResponse:
+    """Render the page template mapped to the incoming request path."""
+    template = page_template_for_path(request.path) or "pages/landing.html"
+    return page(request, template)
 
 
 def page(request, template: str = "pages/landing.html") -> HttpResponse:
