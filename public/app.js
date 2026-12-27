@@ -166,6 +166,9 @@ const tenant = (path, options) => api(`/api/tenant${path}`, options);
 let _state = null;
 let _stateSeq = 0;
 let _stateBackground = null;
+let _lastStateDigest = '';
+let _autoRefreshArmed = false;
+let _pageInteracted = false;
 
 function cacheKey(prefix) {
   const uid = _session && _session.uid;
@@ -243,15 +246,34 @@ function writeCachedSendLog(events) {
   try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), events: events || [] })); } catch (e) {}
 }
 
+function scheduleIdleRefreshIfNeeded() {
+  if (!_autoRefreshArmed) return;
+  _autoRefreshArmed = false;
+  if (_pageInteracted) return;
+  if (document.querySelector('dialog[open]')) return;
+  const active = document.activeElement;
+  if (active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName)) return;
+  try {
+    const last = Number(sessionStorage.getItem('wa-auto-refresh-at') || 0);
+    if (Date.now() - last < 15000) return;
+    sessionStorage.setItem('wa-auto-refresh-at', String(Date.now()));
+  } catch (e) {}
+  location.reload();
+}
 function applyFreshState(fresh, seq) {
   if (seq !== _stateSeq) return;
+  const nextDigest = JSON.stringify(fresh);
+  const changed = !!_lastStateDigest && _lastStateDigest !== nextDigest;
   _state = fresh;
+  _lastStateDigest = nextDigest;
   cacheState(fresh);
   if (fresh && Array.isArray(fresh.knowledge)) {
     const docs = publicKnowledgeDocs(fresh.knowledge);
     writeCachedKnowledge(docs, Number(fresh.knowledgeCount != null ? fresh.knowledgeCount : docs.length));
   }
   renderShell(fresh);
+  if (changed) scheduleIdleRefreshIfNeeded();
+  else _autoRefreshArmed = false;
 }
 async function fetchState(background) {
   const seq = ++_stateSeq;
@@ -270,12 +292,16 @@ async function loadState(force = false) {
     const cached = readCachedState();
     if (cached) {
       _state = cached;
+      _lastStateDigest = JSON.stringify(cached);
+      _autoRefreshArmed = true;
       renderShell(_state);
       if (!_stateBackground) {
         _stateBackground = fetchState(true).finally(() => { _stateBackground = null; });
       }
       return _state;
     }
+  } else {
+    _autoRefreshArmed = false;
   }
   return fetchState(false);
 }
@@ -323,6 +349,19 @@ function applyFilter(groupId, query) {
 }
 
 function wireCommon() {
+  // Avoid auto refreshing a view while the user is interacting with it.
+  document.addEventListener('pointerdown', event => {
+    if (event.target && event.target.closest && event.target.closest('main input,main textarea,main select,main button,main a,main summary,dialog button,dialog a')) {
+      _pageInteracted = true;
+    }
+  }, true);
+  document.addEventListener('input', () => { _pageInteracted = true; }, true);
+  document.addEventListener('keydown', event => {
+    if (event.target && event.target.closest && event.target.closest('input,textarea,select,[contenteditable="true"]')) {
+      _pageInteracted = true;
+    }
+  }, true);
+
   // Sidebar toggle.
   $$('[data-sidebar]').forEach(button => {
     button.addEventListener('click', () => {
@@ -623,6 +662,7 @@ PAGES.groups = async function () {
           const result = await tenant('/groups', { method: 'POST', body: { id, enabled: input.checked } });
           const item = (state.groups || []).find(g => g.id === id);
           if (item) item.enabled = result.group ? !!result.group.enabled : input.checked;
+          cacheState(_state || state);
           toast(input.checked ? 'Group enabled' : 'Group disabled');
         } catch (err) {
           input.checked = !input.checked;
@@ -641,6 +681,7 @@ PAGES.groups = async function () {
     try {
       const result = await tenant('/groups/refresh', { method: 'POST', body: {} });
       state.groups = result.groups || [];
+      cacheState(_state || state);
       render();
       toast(`Loaded ${state.groups.length} group${state.groups.length === 1 ? '' : 's'}`);
     } catch (err) {
@@ -1031,91 +1072,157 @@ PAGES.knowledge = async function () {
 /* ---------------------------------- test ---------------------------------- */
 PAGES.test = async function () {
   const state = await loadState();
-  const resultBox = $('#test-result');
-  const skeleton = $('#testSkeleton');
+  let history = Array.isArray(state.chatHistory) ? state.chatHistory.filter(item => item && typeof item === 'object') : [];
+  const messagesBox = $('#chatMessages');
+  const typing = $('#testSkeleton');
+  const form = $('#chatForm');
+  const input = $('#chatInput');
+  const sendButton = $('#chatSend');
+  let sending = false;
 
-  function renderDetails(result) {
-    const sources = $('#sources');
-    const toolsPanel = $('#tools-used');
-    const chunks = (result.retrieved && result.retrieved.chunks) || [];
-    const steps = result.steps || [];
-    if (sources) {
-      sources.innerHTML = chunks.length
-        ? chunks.map(c => `<div class="list-row"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#icon-book"></use></svg></span><div class="grow"><strong>${esc(c.title || 'Source')}</strong><p class="muted">${c.score != null ? `Relevance ${Math.round(Number(c.score) * 100)}%` : ''}</p></div></div>`).join('')
-        : '<p class="muted">No knowledge sources were used for this answer.</p>';
+  function chatTime(ts) {
+    if (!ts) return '';
+    const date = typeof ts === 'number' ? new Date(ts * (ts < 1e12 ? 1000 : 1)) : new Date(ts);
+    if (Number.isNaN(date.getTime())) return '';
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+  function textHtml(value) {
+    return esc(value == null ? '' : value).replace(/\n/g, '<br>');
+  }
+  function detailsHtml(item) {
+    const chunks = (item.retrieved && item.retrieved.chunks) || [];
+    const steps = item.steps || [];
+    const sourceRows = chunks.length
+      ? chunks.map(c => `<div class="wa-detail-row"><svg class="icon" aria-hidden="true"><use href="#icon-book"></use></svg><div><strong>${esc(c.title || 'Source')}</strong><small>${c.score != null ? `Relevance ${Math.round(Number(c.score) * 100)}%` : 'Knowledge source'}</small></div></div>`).join('')
+      : '<p class="muted">No knowledge sources were used for this answer.</p>';
+    const toolRows = steps.length
+      ? steps.map(step => `<div class="wa-detail-row"><svg class="icon" aria-hidden="true"><use href="#icon-plug"></use></svg><div><strong>${esc(step.tool || step.name || 'Tool')}</strong><small>${step.ok === false ? 'Failed' : 'Completed'}${step.ms ? ` · ${step.ms} ms` : ''}</small></div></div>`).join('')
+      : '<p class="muted">No tools were called for this answer.</p>';
+    return `<details class="wa-details"><summary><svg class="icon" aria-hidden="true"><use href="#icon-book"></use></svg> Sources &amp; tools</summary><div class="wa-details-body"><h4>Sources</h4>${sourceRows}<h4>Tools used</h4>${toolRows}</div></details>`;
+  }
+  function bubbleHtml(item) {
+    const isUser = item.role === 'user';
+    const text = textHtml(item.text || '');
+    const time = chatTime(item.at);
+    if (isUser) {
+      return `<div class="wa-msg out" data-item><div class="wa-bubble"><p>${text}</p><time>${esc(time)}<svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg></time></div></div>`;
     }
-    if (toolsPanel) {
-      toolsPanel.innerHTML = steps.length
-        ? steps.map(step => `<div class="list-row"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#icon-plug"></use></svg></span><div class="grow"><strong>${esc(step.tool || step.name || 'Tool')}</strong><p class="muted">${step.ok === false ? 'Failed' : 'Completed'}${step.ms ? ` · ${step.ms} ms` : ''}</p></div></div>`).join('')
-        : '<p class="muted">No tools were called for this answer.</p>';
+    const errorClass = item.error ? ' error' : '';
+    return `<div class="wa-msg in" data-item><span class="wa-msg-avatar"><svg class="icon" aria-hidden="true"><use href="#icon-sparkle"></use></svg></span><div class="wa-bubble${errorClass}"><p>${text}</p><time>${esc(time)}</time>${item.error ? '' : detailsHtml(item)}</div></div>`;
+  }
+  function scrollToBottom() {
+    if (messagesBox) messagesBox.scrollTop = messagesBox.scrollHeight;
+  }
+  function renderChat() {
+    if (!messagesBox) return;
+    messagesBox.hidden = false;
+    if (!history.length) {
+      messagesBox.innerHTML = '<div class="wa-empty"><span class="wa-empty-icon"><svg class="icon" aria-hidden="true"><use href="#icon-chat"></use></svg></span><strong>Start a sandbox conversation</strong><p class="muted">Ask a question to test your assistant with your model, knowledge and tools.</p></div>';
+      return;
+    }
+    const rows = history.map(bubbleHtml).join('');
+    messagesBox.innerHTML = `<div class="wa-day">Today</div>${rows}`;
+    requestAnimationFrame(scrollToBottom);
+  }
+  function setSending(value) {
+    sending = value;
+    if (sendButton) sendButton.disabled = value;
+    if (form) form.classList.toggle('is-sending', value);
+    if (typing) typing.hidden = !value;
+    if (input) input.disabled = value;
+    if (value) {
+      scrollToBottom();
     }
   }
-  function showAnswer(answer, result) {
-    const answerBox = $('#testAnswer');
-    if (answerBox) {
-      answerBox.innerHTML = `<strong>DAM Assistant</strong><p>${esc(answer || 'No answer returned.').replace(/\n/g, '<br>')}</p>`;
-    }
-    if (skeleton) skeleton.hidden = true;
-    if (resultBox) resultBox.hidden = false;
-    renderDetails(result || {});
+  function resizeInput() {
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight || 44, 132)}px`;
+  }
+  function persistHistory() {
+    state.chatHistory = history.slice(-200);
+    if (_state && _state !== state) _state.chatHistory = state.chatHistory;
+    cacheState(_state || state);
   }
 
-  // Show the latest stored assistant answer when returning to the page.
-  const history = state.chatHistory || [];
-  const lastAssistant = [...history].reverse().find(item => item && item.role === 'assistant');
-  if (lastAssistant) {
-    showAnswer(lastAssistant.text || '', { retrieved: lastAssistant.retrieved || {}, steps: lastAssistant.steps || [] });
-  } else if (resultBox) {
-    resultBox.hidden = true;
-  }
+  renderChat();
 
   on('newChat', 'click', async event => {
     const button = event.currentTarget;
-    setBusy(button, true);
+    const original = button.innerHTML;
+    button.disabled = true;
+    button.innerHTML = '<span class="spinner" aria-hidden="true"></span>';
     try {
       await tenant('/chat/clear', { method: 'POST', body: {} });
+      history = [];
       state.chatHistory = [];
-      if (resultBox) resultBox.hidden = true;
-      if (skeleton) skeleton.hidden = true;
-      const answerBox = $('#testAnswer'); if (answerBox) answerBox.innerHTML = '';
-      renderDetails({});
+      persistHistory();
+      renderChat();
       toast('Conversation cleared');
     } catch (err) {
       toast(err.message, 'error');
     } finally {
-      setBusy(button, false, 'New chat');
+      button.disabled = false;
+      button.innerHTML = original;
     }
   });
 
-  on('chatForm', 'submit', async event => {
+  on(form, 'submit', async event => {
     event.preventDefault();
-    const input = $('#chatInput');
+    if (sending) return;
     const text = input ? input.value.trim() : '';
     if (!text) return;
-    const button = $('#chatSend');
-    setBusy(button, true);
-    if (resultBox) resultBox.hidden = true;
-    if (skeleton) skeleton.hidden = false;
+    const userEntry = { role: 'user', text, at: Date.now() / 1000 };
+    history.push(userEntry);
+    if (input) { input.value = ''; resizeInput(); }
+    renderChat();
+    setSending(true);
     try {
       const result = await tenant('/ask', { method: 'POST', body: { text } });
-      showAnswer(result.answer || 'No answer returned.', result);
-      state.chatHistory = (state.chatHistory || []).concat([
-        { role: 'user', text, at: Date.now() / 1000 },
-        { role: 'assistant', text: result.answer || '', at: Date.now() / 1000 },
-      ]);
-      if (input) input.value = '';
-      _state = null;
+      const assistantEntry = {
+        role: 'assistant',
+        text: result.answer || 'No answer returned.',
+        steps: result.steps || [],
+        retrieved: result.retrieved || {},
+        at: Date.now() / 1000,
+      };
+      history.push(assistantEntry);
+      const now = Date.now() / 1000;
+      state.activity = [{
+        who: (state.account && state.account.name) || 'Owner',
+        group: 'Chat',
+        question: text.slice(0, 500),
+        tools: (result.steps || []).map(step => step.tool || step.name).filter(Boolean),
+        at: now,
+      }, ...(state.activity || [])].slice(0, 100);
+      state.stats = Object.assign({}, state.stats || {}, {
+        questions: Number((state.stats && state.stats.questions) || 0) + 1,
+        toolCalls: Number((state.stats && state.stats.toolCalls) || 0) + (result.steps || []).length,
+      });
+      persistHistory();
+      renderChat();
     } catch (err) {
-      if (skeleton) skeleton.hidden = true;
-      if (resultBox) resultBox.hidden = false;
-      const answerBox = $('#testAnswer');
-      if (answerBox) answerBox.innerHTML = `<strong>DAM Assistant</strong><p>${esc(err.message)}</p>`;
+      history.push({ role: 'assistant', text: err.message || 'Request failed', error: true, at: Date.now() / 1000 });
+      renderChat();
       toast(err.message, 'error');
     } finally {
-      setBusy(button, false, 'Run test');
+      setSending(false);
+      renderChat();
       if (input) input.focus();
     }
   });
+
+  if (input) {
+    input.addEventListener('input', resizeInput);
+    input.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        if (form && typeof form.requestSubmit === 'function') form.requestSubmit();
+        else if (form) form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      }
+    });
+    resizeInput();
+  }
 };
 
 /* ---------------------------------- tools --------------------------------- */
@@ -1160,6 +1267,7 @@ PAGES.tools = async function () {
           try {
             await tenant('/tools/toggle', { method: 'POST', body: { id, enabled: toggle.checked } });
             tool.enabled = toggle.checked;
+            cacheState(_state || state);
             toast(toggle.checked ? 'Tool enabled' : 'Tool disabled');
           } catch (err) {
             toggle.checked = !toggle.checked;
@@ -1175,10 +1283,12 @@ PAGES.tools = async function () {
             const result = await tenant('/tools/test', { method: 'POST', body: { id } });
             tool.status = 'ok';
             tool.toolCount = result.toolCount || 0;
+            cacheState(_state || state);
             toast(`Connected · ${result.toolCount || 0} tool${result.toolCount === 1 ? '' : 's'}`);
             render();
           } catch (err) {
             tool.status = 'error';
+            cacheState(_state || state);
             toast(err.message, 'error');
             render();
           }
@@ -1192,6 +1302,7 @@ PAGES.tools = async function () {
           try {
             await tenant('/tools/notes', { method: 'POST', body: { id, notes: value } });
             tool.notes = value;
+            cacheState(_state || state);
             render();
             toast('Notes saved');
           } catch (err) { toast(err.message, 'error'); }
@@ -1205,6 +1316,7 @@ PAGES.tools = async function () {
           try {
             await tenant('/tools/delete', { method: 'POST', body: { id } });
             state.tools = (state.tools || []).filter(t => t.id !== id);
+            cacheState(_state || state);
             render();
             toast('Tool deleted');
           } catch (err) {
