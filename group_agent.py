@@ -2905,7 +2905,7 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         if _clean_poisoned_chat_history(tenant):
             save_tenant(uid, tenant)
         return _json_response(200, _state_payload(uid, user, tenant, headers))
-    if method != "POST":
+    if method != "POST" and not (method == "GET" and route_name in ("knowledge", "profile")):
         return _json_response(405, {"ok": False, "error": "method not allowed"})
 
     if route_name == "allowed":
@@ -3324,11 +3324,12 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         sources = [str(s) for s in sources if s]
         is_number = str(payload.get("groupId") or "") == "" and str(payload.get("number") or "") != ""
         if is_number:
+            target = _normalise_phone_number(payload.get("number")) or target
             cfg = tenant.setdefault("privateChat", {"enabled": False, "limitGroups": False, "numbers": []})
             numbers = cfg.setdefault("numbers", [])
             found = None
             for item in numbers:
-                if str(item.get("number")) == target:
+                if _normalise_phone_number(item.get("number") if isinstance(item, dict) else item) == target:
                     found = item
                     break
             if found is None:
@@ -3363,15 +3364,32 @@ def _handle_tenant_api(method: str, path: str, query: Dict[str, List[str]], body
         if "defaults" in payload and isinstance(payload.get("defaults"), dict):
             profile["defaults"] = {str(k)[:120]: str(v)[:500] for k, v in payload["defaults"].items() if v}
         save_tenant(uid, tenant)
+        if "companyName" in payload and str(payload.get("companyName") or "").strip():
+            user["company"] = str(payload.get("companyName") or "").strip()[:160]
+            core._save_users(users)
         return _json_response(200, {"ok": True, "profile": profile})
 
     if route_name == "account" and method == "POST":
         profile = tenant.setdefault("profile", {})
         for field in ("name", "email", "phone"):
             if field in payload:
-                profile[field] = str(payload.get(field) or "")[:2000]
+                value = str(payload.get(field) or "").strip()
+                profile[field] = value[:2000]
+                if field == "email":
+                    value = value.lower()
+                user[field] = value[:2000]
         save_tenant(uid, tenant)
-        return _json_response(200, {"ok": True, "profile": profile})
+        core._save_users(users)
+        return _json_response(200, {
+            "ok": True,
+            "profile": profile,
+            "account": {
+                "name": user.get("name") or user.get("username") or "",
+                "email": user.get("email") or "",
+                "phone": user.get("phone") or "",
+                "uid": uid,
+            },
+        })
 
     if route_name == "knowledge" and method == "GET":
         knowledge = tenant.get("knowledge") or []

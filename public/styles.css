@@ -330,3 +330,24 @@ body:has(dialog[open]) { overflow:hidden }
   .auth-layout { grid-template-columns:minmax(0,1fr); margin-top:12px }
   .auth-aside { padding:22px }
 }
+
+/* Dynamic app additions */
+.badge.red { color:#a52428; background:#fdeaea }
+.reply.error { background:#fdeaea; color:#a52428 }
+.reply.ok { background:var(--green-soft); color:var(--green) }
+.side-link.logout { width:100%; border:0; background:none; text-align:left; font:inherit; cursor:pointer }
+.sheet-links .sheet-action { display:flex; align-items:center; gap:8px; min-height:54px; padding:8px; border:1px solid var(--line); border-radius:12px; background:none; font-weight:600; line-height:1.2; text-align:left }
+.sheet-links .sheet-action:hover { background:var(--blue-soft); color:#2149bb; border-color:#cedaff }
+.mini-btn { display:inline-flex; align-items:center; justify-content:center; min-height:36px; padding:0 12px; border:1px solid var(--line); border-radius:9px; background:white; font-weight:700; font-size:12px; flex:none }
+.mini-btn:hover { background:#f2f4f8 }
+.mini-btn.danger { color:#a52428; border-color:#f1c9ca }
+.mini-btn:disabled { opacity:.55; cursor:default }
+.tool-row strong .muted { display:block; font-weight:400; font-size:12px; overflow-wrap:anywhere }
+.tool-actions-row { grid-column:1/-1; display:flex; align-items:center; gap:6px; flex-wrap:wrap; border-top:1px solid var(--line); padding-top:8px; margin-top:2px }
+#toast { position:fixed; left:50%; bottom:24px; transform:translate(-50%,20px); opacity:0; pointer-events:none; z-index:50; max-width:min(420px,calc(100% - 32px)); padding:12px 16px; border-radius:12px; background:var(--navy); color:white; font-weight:600; box-shadow:0 8px 24px #14213d33; transition:opacity var(--ease),transform var(--ease) }
+#toast.on { opacity:1; transform:translate(-50%,0) }
+#toast.error { background:#a52428 }
+.spinner { display:inline-block; width:16px; height:16px; border:2px solid #ffffff55; border-top-color:#fff; border-radius:50%; animation:spin .7s linear infinite }
+.button.secondary .spinner { border-color:#14213d33; border-top-color:var(--navy) }
+@keyframes spin { to { transform:rotate(360deg) } }
+@media (max-width:767px) { #toast { bottom:calc(92px + var(--bottom-safe)) } }
