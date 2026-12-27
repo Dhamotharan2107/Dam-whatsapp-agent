@@ -3,6 +3,20 @@
  */
 
 const SESSION_KEY = 'wa-auth-v2';
+const STATE_CACHE_PREFIX = 'wa-state-v2:';
+const KNOWLEDGE_CACHE_PREFIX = 'wa-knowledge-v2:';
+const SENDLOG_CACHE_PREFIX = 'wa-sendlog-v2:';
+
+function clearStoredCaches() {
+  try {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && (key.startsWith(STATE_CACHE_PREFIX) || key.startsWith(KNOWLEDGE_CACHE_PREFIX) || key.startsWith(SENDLOG_CACHE_PREFIX))) keys.push(key);
+    }
+    keys.forEach(key => localStorage.removeItem(key));
+  } catch (e) {}
+}
 
 /* ----------------------------- session helpers ---------------------------- */
 function loadSession() {
@@ -18,12 +32,19 @@ let _session = loadSession();
 
 function saveSession(value) {
   if (!value || typeof value !== 'object' || !value.uid || !value.token) return;
+  const prevUid = _session && _session.uid;
+  if (prevUid && prevUid !== value.uid) {
+    _state = null;
+    clearStoredCaches();
+  }
   _session = value;
   try { localStorage.setItem(SESSION_KEY, JSON.stringify(value)); } catch (e) {}
 }
 function clearSession() {
   _session = null;
+  _state = null;
   try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+  clearStoredCaches();
 }
 function authHeaders(extra) {
   const headers = new Headers(extra || {});
@@ -143,15 +164,125 @@ async function api(path, options = {}) {
 const tenant = (path, options) => api(`/api/tenant${path}`, options);
 
 let _state = null;
+let _stateSeq = 0;
+let _stateBackground = null;
+
+function cacheKey(prefix) {
+  const uid = _session && _session.uid;
+  return uid ? `${prefix}${uid}` : '';
+}
+function publicKnowledgeDocs(chunks) {
+  return (Array.isArray(chunks) ? chunks : []).map(c => ({
+    id: c.id,
+    title: c.title || '',
+    source: c.source || '',
+    chunkNo: c.chunkNo || 0,
+    textPreview: String(c.textPreview != null ? c.textPreview : (c.text || '')).slice(0, 200),
+  }));
+}
+function cacheState(state) {
+  const key = cacheKey(STATE_CACHE_PREFIX);
+  if (!key || !state) return;
+  // Keep the cached state small: knowledge text is cached separately as public previews.
+  let copy = state;
+  try {
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), state }));
+    return;
+  } catch (e) {}
+  try {
+    copy = Object.assign({}, state, { knowledge: [] });
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), state: copy }));
+  } catch (e) {}
+  try {
+    const knowledgeKey = cacheKey(KNOWLEDGE_CACHE_PREFIX);
+    if (knowledgeKey) {
+      const docs = publicKnowledgeDocs(state.knowledge || []);
+      localStorage.setItem(knowledgeKey, JSON.stringify({ at: Date.now(), docs, count: Number(state.knowledgeCount != null ? state.knowledgeCount : docs.length) }));
+    }
+  } catch (e) {}
+}
+function readCachedState() {
+  const key = cacheKey(STATE_CACHE_PREFIX);
+  if (!key) return null;
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) || 'null');
+    return raw && raw.state && typeof raw.state === 'object' ? raw.state : null;
+  } catch (e) {
+    return null;
+  }
+}
+function readCachedKnowledge() {
+  const key = cacheKey(KNOWLEDGE_CACHE_PREFIX);
+  if (!key) return null;
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!raw || !Array.isArray(raw.docs)) return null;
+    return { docs: raw.docs, count: Number(raw.count != null ? raw.count : raw.docs.length) };
+  } catch (e) {
+    return null;
+  }
+}
+function writeCachedKnowledge(docs, count) {
+  const key = cacheKey(KNOWLEDGE_CACHE_PREFIX);
+  if (!key) return;
+  try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), docs: docs || [], count: Number(count != null ? count : (docs || []).length) })); } catch (e) {}
+}
+function readCachedSendLog() {
+  const key = cacheKey(SENDLOG_CACHE_PREFIX);
+  if (!key) return null;
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) || 'null');
+    return raw && Array.isArray(raw.events) ? raw.events : null;
+  } catch (e) {
+    return null;
+  }
+}
+function writeCachedSendLog(events) {
+  const key = cacheKey(SENDLOG_CACHE_PREFIX);
+  if (!key) return;
+  try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), events: events || [] })); } catch (e) {}
+}
+
+function applyFreshState(fresh, seq) {
+  if (seq !== _stateSeq) return;
+  _state = fresh;
+  cacheState(fresh);
+  if (fresh && Array.isArray(fresh.knowledge)) {
+    const docs = publicKnowledgeDocs(fresh.knowledge);
+    writeCachedKnowledge(docs, Number(fresh.knowledgeCount != null ? fresh.knowledgeCount : docs.length));
+  }
+  renderShell(fresh);
+}
+async function fetchState(background) {
+  const seq = ++_stateSeq;
+  try {
+    const fresh = await tenant('/state');
+    applyFreshState(fresh, seq);
+    return fresh;
+  } catch (err) {
+    if (background && err && err.status !== 401) return null;
+    throw err;
+  }
+}
 async function loadState(force = false) {
   if (_state && !force) return _state;
-  _state = await tenant('/state');
-  renderShell(_state);
-  return _state;
+  if (!force) {
+    const cached = readCachedState();
+    if (cached) {
+      _state = cached;
+      renderShell(_state);
+      if (!_stateBackground) {
+        _stateBackground = fetchState(true).finally(() => { _stateBackground = null; });
+      }
+      return _state;
+    }
+  }
+  return fetchState(false);
 }
 function patchState(mutator) {
   if (!_state) return;
   mutator(_state);
+  cacheState(_state);
   renderShell(_state);
 }
 
@@ -188,7 +319,7 @@ function applyFilter(groupId, query) {
     if (hit) matches += 1;
   });
   const empty = $('[data-no-results]', group);
-  if (empty) empty.hidden = matches > 0 || ($('[data-item]', group).length === 0 && !q);
+  if (empty) empty.hidden = matches > 0 || (!$('[data-item]', group) && !q);
 }
 
 function wireCommon() {
@@ -311,7 +442,7 @@ const PAGES = {};
 
 /* --------------------------------- overview ------------------------------- */
 PAGES.overview = async function () {
-  const state = await loadState(true);
+  const state = await loadState();
   const wa = state.whatsapp || {};
   const privateChat = state.privateChat || {};
   const numbers = privateChat.numbers || [];
@@ -392,7 +523,7 @@ PAGES.overview = async function () {
 
 /* --------------------------------- whatsapp ------------------------------- */
 PAGES.whatsapp = async function () {
-  let state = await loadState(true);
+  let state = await loadState();
   function apply() {
     const wa = state.whatsapp || {};
     const badge = $('#waStatusBadge');
@@ -467,7 +598,7 @@ PAGES.whatsapp = async function () {
 
 /* ---------------------------------- groups -------------------------------- */
 PAGES.groups = async function () {
-  let state = await loadState(true);
+  let state = await loadState();
   const list = $('#group-list');
 
   function render() {
@@ -539,7 +670,7 @@ PAGES.groups = async function () {
 
 /* --------------------------------- private -------------------------------- */
 PAGES.private = async function () {
-  let state = await loadState(true);
+  let state = await loadState();
   const enabledInput = $('#privateEnabled');
   const openInput = $('#privateOpen');
   const limitInput = $('#privateLimitGroups');
@@ -667,7 +798,7 @@ PAGES.private = async function () {
 
 /* ---------------------------------- model --------------------------------- */
 PAGES.model = async function () {
-  let state = await loadState(true);
+  let state = await loadState();
   function apply() {
     const cfg = state.model || {};
     const badge = $('#modelStatusBadge');
@@ -720,7 +851,7 @@ PAGES.model = async function () {
 
 /* --------------------------------- business ------------------------------- */
 PAGES.business = async function () {
-  let state = await loadState(true);
+  let state = await loadState();
   function apply() {
     const profile = state.profile || {};
     const company = $('#bizCompany'); if (company) company.value = profile.companyName || state.workspace || '';
@@ -757,15 +888,19 @@ PAGES.business = async function () {
 
 /* -------------------------------- knowledge ------------------------------- */
 PAGES.knowledge = async function () {
-  let state = await loadState(true);
-  let docs = [];
-  let count = 0;
+  let state = await loadState();
+  const cachedKnowledge = readCachedKnowledge();
+  let docs = cachedKnowledge ? cachedKnowledge.docs : publicKnowledgeDocs(state.knowledge || []);
+  let count = cachedKnowledge ? cachedKnowledge.count : Number(state.knowledgeCount != null ? state.knowledgeCount : docs.length);
+  let loaded = Boolean(cachedKnowledge) || Array.isArray(state.knowledge) && state.knowledge.length > 0;
   let pendingDeleteId = null;
 
   async function refresh() {
     const result = await tenant('/knowledge');
     docs = result.knowledge || [];
     count = Number(result.count != null ? result.count : docs.length);
+    loaded = true;
+    writeCachedKnowledge(docs, count);
     renderDocs();
   }
   function renderDocs() {
@@ -773,6 +908,10 @@ PAGES.knowledge = async function () {
     const countNode = $('#knowledgeCount');
     if (countNode) countNode.textContent = `${count} chunk${count === 1 ? '' : 's'}`;
     if (!container) return;
+    if (!loaded && !docs.length) {
+      container.innerHTML = '<p class="muted">Loading documents…</p>';
+      return;
+    }
     if (!docs.length) {
       container.innerHTML = '<div class="empty"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#icon-file"></use></svg></span><strong>No documents yet</strong><p class="muted">Upload files or add text to get started.</p></div><p class="empty muted" data-no-results hidden>No matching results. Try a different search.</p>';
       return;
@@ -878,17 +1017,20 @@ PAGES.knowledge = async function () {
     }
   });
 
-  try {
-    await refresh();
-  } catch (err) {
-    const container = $('#docs');
-    if (container) container.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
-  }
+  renderDocs();
+  refresh().catch(err => {
+    if (!loaded) {
+      const container = $('#docs');
+      if (container) container.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+    } else {
+      toast(err.message, 'error');
+    }
+  });
 };
 
 /* ---------------------------------- test ---------------------------------- */
 PAGES.test = async function () {
-  const state = await loadState(true);
+  const state = await loadState();
   const resultBox = $('#test-result');
   const skeleton = $('#testSkeleton');
 
@@ -978,7 +1120,7 @@ PAGES.test = async function () {
 
 /* ---------------------------------- tools --------------------------------- */
 PAGES.tools = async function () {
-  let state = await loadState(true);
+  let state = await loadState();
   const rows = $('#toolRows');
 
   function protocolLabel(tool) {
@@ -1150,7 +1292,7 @@ PAGES.tools = async function () {
 
 /* ---------------------------------- gmail --------------------------------- */
 PAGES.gmail = async function () {
-  let state = await loadState(true);
+  let state = await loadState();
   const params = new URLSearchParams(location.search);
   const status = params.get('status');
   if (status === 'connected') {
@@ -1289,7 +1431,7 @@ PAGES.gmail = async function () {
 
 /* --------------------------------- consent -------------------------------- */
 PAGES.consent = async function () {
-  await loadState(true).catch(() => null);
+  await loadState().catch(() => null);
   on('consentAllow', 'click', async event => {
     const button = event.currentTarget;
     setBusy(button, true);
@@ -1308,7 +1450,7 @@ PAGES.consent = async function () {
 
 /* ---------------------------------- access -------------------------------- */
 PAGES.access = async function () {
-  const state = await loadState(true);
+  const state = await loadState();
   const account = state.account || {};
   setText('#ownerName', account.name || 'Workspace owner');
   setText('#ownerEmail', account.email || '');
@@ -1400,7 +1542,7 @@ function renderClients(container, state, onRevoked) {
 
 /* ---------------------------------- client -------------------------------- */
 PAGES.client = async function () {
-  let state = await loadState(true);
+  let state = await loadState();
   const link = state.mcpLink || {};
   const urlInput = $('#mcpLinkUrl');
   if (urlInput) urlInput.value = link.url || '';
@@ -1512,7 +1654,7 @@ PAGES.client = async function () {
 
 /* --------------------------------- activity ------------------------------- */
 PAGES.activity = async function () {
-  let state = await loadState(true);
+  let state = await loadState();
   const container = $('#activity-list');
   function render() {
     if (!container) return;
@@ -1552,49 +1694,58 @@ PAGES.activity = async function () {
 /* ----------------------------------- send --------------------------------- */
 PAGES.send = async function () {
   const container = $('#sendLog');
-  async function refresh() {
+  function renderEvents(events) {
     if (!container) return;
-    container.innerHTML = '<p class="muted">Loading delivery log…</p>';
+    if (!events.length) {
+      container.innerHTML = '<div class="empty"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg></span><strong>No outbound messages</strong><p class="muted">WhatsApp events will appear here once messages are received or sent.</p></div><p class="empty muted" data-no-results hidden>No matching results. Try a different search.</p>';
+      return;
+    }
+    container.innerHTML = `<ul>${events.map(event => {
+      const status = event.status || 'unknown';
+      const okStatus = ['replied', 'delivered', 'sent', 'ok'].includes(status);
+      const badStatus = ['error', 'send_failed', 'invalid_signature', 'invalid_json', 'invalid_payload'].includes(status);
+      const badgeClass = okStatus ? 'green' : badStatus ? 'red' : 'blue';
+      const message = event.text || event.replyPreview || event.reason || event.error || '';
+      return `<li class="list-row" data-item>
+        <span class="tile"><svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg></span>
+        <div class="grow">
+          <strong>${esc(event.sender || event.group || 'System')} <span class="badge ${badgeClass}">${esc(status)}</span></strong>
+          <p class="muted">${esc(message)}</p>
+          <p class="muted">${esc(fmtTime(event.at || event.time))}${event.error ? ` · ${esc(event.error)}` : ''}${event.reason && event.reason !== message ? ` · ${esc(event.reason)}` : ''}</p>
+        </div>
+      </li>`;
+    }).join('')}</ul><p class="empty muted" data-no-results hidden>No matching results. Try a different search.</p>`;
+    applyFilter('sendLog', $('#sendSearch') ? $('#sendSearch').value : '');
+  }
+  async function refresh(showLoading) {
+    if (!container) return;
+    if (showLoading) container.innerHTML = '<p class="muted">Loading delivery log…</p>';
     try {
       const data = await api('/api/wagate?limit=100');
       const events = data.events || [];
-      if (!events.length) {
-        container.innerHTML = '<div class="empty"><span class="tile"><svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg></span><strong>No outbound messages</strong><p class="muted">WhatsApp events will appear here once messages are received or sent.</p></div><p class="empty muted" data-no-results hidden>No matching results. Try a different search.</p>';
-        return;
-      }
-      container.innerHTML = `<ul>${events.map(event => {
-        const status = event.status || 'unknown';
-        const okStatus = ['replied', 'delivered', 'sent', 'ok'].includes(status);
-        const badStatus = ['error', 'send_failed', 'invalid_signature', 'invalid_json', 'invalid_payload'].includes(status);
-        const badgeClass = okStatus ? 'green' : badStatus ? 'red' : 'blue';
-        const message = event.text || event.replyPreview || event.reason || event.error || '';
-        return `<li class="list-row" data-item>
-          <span class="tile"><svg class="icon" aria-hidden="true"><use href="#icon-send"></use></svg></span>
-          <div class="grow">
-            <strong>${esc(event.sender || event.group || 'System')} <span class="badge ${badgeClass}">${esc(status)}</span></strong>
-            <p class="muted">${esc(message)}</p>
-            <p class="muted">${esc(fmtTime(event.at || event.time))}${event.error ? ` · ${esc(event.error)}` : ''}${event.reason && event.reason !== message ? ` · ${esc(event.reason)}` : ''}</p>
-          </div>
-        </li>`;
-      }).join('')}</ul><p class="empty muted" data-no-results hidden>No matching results. Try a different search.</p>`;
-      applyFilter('sendLog', $('#sendSearch') ? $('#sendSearch').value : '');
+      writeCachedSendLog(events);
+      renderEvents(events);
     } catch (err) {
-      container.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+      if (showLoading || !readCachedSendLog()) container.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+      else toast(err.message, 'error');
     }
   }
   on('refreshSend', 'click', async event => {
     const button = event.currentTarget;
     setBusy(button, true);
-    await refresh();
+    await refresh(true);
     setBusy(button, false, 'Refresh');
     toast('Send log refreshed');
   });
-  await refresh();
+  const cachedEvents = readCachedSendLog();
+  if (cachedEvents) renderEvents(cachedEvents);
+  else if (container) container.innerHTML = '<p class="muted">Loading delivery log…</p>';
+  refresh(!cachedEvents);
 };
 
 /* ---------------------------------- profile ------------------------------- */
 PAGES.profile = async function () {
-  const state = await loadState(true);
+  const state = await loadState();
   const account = state.account || {};
   const nameInput = $('#profileName'); if (nameInput) nameInput.value = account.name || '';
   const emailInput = $('#profileEmail'); if (emailInput) emailInput.value = account.email || '';
@@ -1750,7 +1901,7 @@ async function init() {
     }
     try {
       if (PAGES[page]) await PAGES[page]();
-      else await loadState(true);
+      else await loadState();
     } catch (err) {
       if (err.status === 401) {
         clearSession();
