@@ -4069,22 +4069,14 @@ def _handle_oauth(method: str, path: str, query: Dict[str, List[str]], body: byt
             else:
                 return _auth_error("invalid_request", "resource must be an MCP endpoint URL", state)
 
-        # Fallback: match resource URL against all users' MCP endpoints
-        # (helps when clients send only the base URL without /<user>/mcp path)
+        # Fallback: when clients send only the base URL without /<user>/mcp path,
+        # auto-match only when there is exactly one user (no ambiguity possible).
         if not username:
             users = _users()
-            base = _base_url(headers)
-            matches = []
-            for uid, rec in (users or {}).items():
+            if users and len(users) == 1:
+                uid, rec = next(iter(users.items()))
                 if isinstance(rec, dict):
-                    owner = str(rec.get("username") or uid).strip().lower()
-                    mcp_url = f"{base}/{owner}/mcp"
-                    if resource.rstrip("/") and mcp_url.startswith(resource.rstrip("/") + "/") or mcp_url == resource.rstrip("/"):
-                        matches.append(owner)
-            if len(matches) == 1:
-                username = matches[0]
-            elif len(matches) > 1:
-                return _auth_error("invalid_request", "multiple workspaces match this resource; username is required", state)
+                    username = str(rec.get("username") or uid).strip().lower()
 
         if username and resource_username and username != resource_username:
             return _auth_error("invalid_request", "username does not match resource", state)
