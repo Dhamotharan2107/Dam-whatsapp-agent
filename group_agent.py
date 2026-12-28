@@ -4050,17 +4050,26 @@ def _handle_oauth(method: str, path: str, query: Dict[str, List[str]], body: byt
         if not re.fullmatch(r"[A-Za-z0-9_-]{43,128}", challenge) or challenge_method != "S256":
             return _json_response(400, {"error": "invalid_request", "error_description": "PKCE with a valid S256 code_challenge is required"})
         username = (query.get("username") or [""])[0].strip()
+        resource_username = ""
         if resource:
             try:
-                rparts = [p for p in urlparse(resource).path.split("/") if p]
+                parsed = urlparse(resource)
+                rparts = [p for p in parsed.path.split("/") if p]
             except Exception:
+                parsed = None
                 rparts = []
-            resource_username = unquote(rparts[-2]) if len(rparts) >= 2 and rparts[-1] == "mcp" else ""
-            if urlparse(resource).scheme not in ("http", "https") or not urlparse(resource).hostname or not resource_username:
-                return _auth_error("invalid_request", "resource must be an MCP endpoint URL ending in /mcp", state)
-            if username and username != resource_username:
-                return _auth_error("invalid_request", "username does not match resource", state)
-            username = resource_username
+            resource_username = ""
+            if rparts and "mcp" in rparts:
+                mcp_idx = rparts.index("mcp")
+                if mcp_idx > 0:
+                    resource_username = unquote(rparts[mcp_idx - 1])
+            if parsed and parsed.scheme in ("http", "https") and parsed.hostname:
+                if resource_username:
+                    username = resource_username
+            else:
+                return _auth_error("invalid_request", "resource must be an MCP endpoint URL", state)
+        if username and resource_username and username != resource_username:
+            return _auth_error("invalid_request", "username does not match resource", state)
         if not username:
             return _auth_error("invalid_request", "resource or username is required", state)
         users = _users()
